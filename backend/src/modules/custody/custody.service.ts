@@ -1051,7 +1051,11 @@ export class CustodyService {
       orderBy: { createdAt: 'desc' },
       take: 50,
       include: {
-        collector: { select: { id: true, name: true } },
+        collector: { select: { id: true, name: true, handle: true } },
+        approver: { select: { id: true, name: true, handle: true } },
+        category: { select: { id: true, name: true } },
+        segment: { select: { id: true, name: true } },
+        ledger: { select: { id: true, name: true, code: true } },
       },
     });
 

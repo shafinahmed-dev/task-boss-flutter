@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'package:task_boss/models/models.dart';
@@ -11,12 +13,103 @@ double _toDouble(dynamic val) {
   return 0.0;
 }
 
-class AppState extends ChangeNotifier {
+class AppState extends ChangeNotifier with WidgetsBindingObserver {
   static AppState? activeInstance;
 
   AppState() {
     activeInstance = this;
+    WidgetsBinding.instance.addObserver(this);
   }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _stopPolling();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && token != null) {
+      _refreshNotifications();
+    }
+  }
+
+  // Periodic polling
+  Timer? _pollingTimer;
+
+  void _startPolling() {
+    _pollingTimer?.cancel();
+    _pollingTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (token != null) _refreshNotifications();
+    });
+  }
+
+  void _stopPolling() {
+    _pollingTimer?.cancel();
+    _pollingTimer = null;
+  }
+
+  Future<void> _refreshNotifications() async {
+    try {
+      await fetchPendingTransfers();
+      if (userRole == 'EMPLOYEE') {
+        await _fetchEmployeeNotifications();
+      } else {
+        await fetchPendingMovements();
+      }
+    } catch (_) {}
+  }
+
+  // Employee unread alert tracking
+  final Set<String> _seenAlertIds = {};
+
+  int get employeeUnreadCount {
+    if (userRole != 'EMPLOYEE') return 0;
+    int count = 0;
+    for (final item in _employeeTransactions) {
+      final status = (item['approvalStatus'] ?? '').toString().toLowerCase();
+      if (status == 'approved' || status == 'rejected') {
+        final id = item['id']?.toString() ?? '';
+        if (id.isNotEmpty && !_seenAlertIds.contains(id)) {
+          count++;
+        }
+      }
+    }
+    return count;
+  }
+
+  void markEmployeeAlertsRead() {
+    bool changed = false;
+    for (final item in _employeeTransactions) {
+      final status = (item['approvalStatus'] ?? '').toString().toLowerCase();
+      if (status == 'approved' || status == 'rejected') {
+        final id = item['id']?.toString() ?? '';
+        if (id.isNotEmpty && _seenAlertIds.add(id)) {
+          changed = true;
+        }
+      }
+    }
+    if (changed) notifyListeners();
+  }
+
+  Future<void> _fetchEmployeeNotifications() async {
+    if (user == null || token == null) return;
+    try {
+      final notifUrl = Uri.parse(
+          '$apiBaseUrl/custody/notifications?custodianId=${user!.custodianId}&companyId=${user!.companyId}');
+      final notifResp = await authRequest('GET', notifUrl);
+      if (notifResp.statusCode == 200) {
+        final data = jsonDecode(notifResp.body);
+        final movements = data['recentMovements'] as List? ?? [];
+        _employeeTransactions = movements
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
   String? token;
   AuthUser? user;
   AuthUser? get currentUser => user;
@@ -44,7 +137,8 @@ class AppState extends ChangeNotifier {
         userRole == 'ADMIN' ||
         userRole == 'SUITE';
     final pendingApprovals = isManagerOrAdmin ? _pendingMovements.length : 0;
-    return pendingHandovers + pendingApprovals;
+    // For EMPLOYEEs, also count unread approved/rejected movement alerts
+    return pendingHandovers + pendingApprovals + employeeUnreadCount;
   }
 
   Future<void> initialize() async {
@@ -783,9 +877,12 @@ class AppState extends ChangeNotifier {
         );
         await _fetchBalanceData();
         await fetchPendingTransfers();
-        if (userRole != 'EMPLOYEE') {
+        if (userRole == 'EMPLOYEE') {
+          await _fetchEmployeeNotifications();
+        } else {
           await fetchPendingMovements();
         }
+        _startPolling();
 
       } catch (e) {
         // failed to parse
@@ -917,13 +1014,18 @@ class AppState extends ChangeNotifier {
 
       debugPrint('Error fetching balance data on login: $e');
     }
-    if (userRole != 'EMPLOYEE') {
+    if (userRole == 'EMPLOYEE') {
+      await _fetchEmployeeNotifications();
+    } else {
       await fetchPendingMovements();
     }
+    _startPolling();
     notifyListeners();
   }
 
   Future<void> logout() async {
+    _stopPolling();
+    _seenAlertIds.clear();
     token = null;
     user = null;
     balance = 0.0;

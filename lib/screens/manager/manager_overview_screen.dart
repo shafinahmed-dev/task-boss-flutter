@@ -3,6 +3,8 @@ import 'package:provider/provider.dart';
 import 'package:task_boss/services/app_state.dart';
 import 'manager_transactions_screen.dart';
 import 'manager_staff_screen.dart';
+import '../../widgets/transaction_detail_sheet.dart';
+
 
 class ManagerOverviewScreen extends StatefulWidget {
   const ManagerOverviewScreen({super.key});
@@ -111,14 +113,30 @@ class _ManagerOverviewScreenState extends State<ManagerOverviewScreen> {
                           final txId = tx['id']?.toString() ?? '';
                           final ledgerLabel = tx['ledger']?['name']?.toString();
 
-                          return Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF8FAFC),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: const Color(0xFFE2E8F0)),
-                            ),
-                            child: Column(
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () {
+                              showModalBottomSheet(
+                                context: context,
+                                isScrollControlled: true,
+                                backgroundColor: Colors.transparent,
+                                builder: (_) => TransactionDetailSheet(
+                                  transaction: tx,
+                                  isPending: true,
+                                ),
+                              ).then((_) {
+                                setModalState(() {});
+                                app.fetchManagerOverview(range: _selectedFilter);
+                              });
+                            },
+                              child: Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF8FAFC),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                                ),
+                                child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Row(
@@ -141,8 +159,44 @@ class _ManagerOverviewScreenState extends State<ManagerOverviewScreen> {
                                     OutlinedButton(
                                       style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
                                       onPressed: () async {
-                                        await app.rejectMovement(txId);
-                                        setModalState(() {});
+                                        final reasonController = TextEditingController();
+                                        final reason = await showDialog<String>(
+                                          context: context,
+                                          builder: (ctx) => AlertDialog(
+                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                                            title: const Text('Decline Transaction', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+                                            content: Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                const Text('Please provide a reason for declining:', style: TextStyle(fontSize: 13, color: Color(0xFF64748B))),
+                                                const SizedBox(height: 12),
+                                                TextField(
+                                                  controller: reasonController,
+                                                  maxLines: 2,
+                                                  autofocus: true,
+                                                  decoration: InputDecoration(
+                                                    hintText: 'e.g., Incomplete receipt',
+                                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                                                    contentPadding: const EdgeInsets.all(10),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            actions: [
+                                              TextButton(onPressed: () => Navigator.pop(ctx, null), child: const Text('Cancel')),
+                                              ElevatedButton(
+                                                style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+                                                onPressed: () => Navigator.pop(ctx, reasonController.text.trim()),
+                                                child: const Text('Decline'),
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                        if (reason != null) {
+                                          await app.rejectMovement(txId, reason.isNotEmpty ? reason : 'Declined by manager');
+                                          setModalState(() {});
+                                        }
                                       },
                                       child: const Text('Reject'),
                                     ),
@@ -160,8 +214,9 @@ class _ManagerOverviewScreenState extends State<ManagerOverviewScreen> {
                                 ),
                               ],
                             ),
-                          );
-                        },
+                          ),
+                        );
+                      },
                       ),
               ),
             ],

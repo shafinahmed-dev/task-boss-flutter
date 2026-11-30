@@ -240,6 +240,8 @@ class _NotificationRowState extends State<_NotificationRow> {
     
     String expandedFullMsg = '';
     String expandedRef = '';
+    bool isRejected = false;
+    String rejectionReason = '';
     final note = _parseNote(r);
     final amt = _toDouble(r['amount']);
     
@@ -285,8 +287,14 @@ class _NotificationRowState extends State<_NotificationRow> {
       final dir = (r['direction'] ?? '').toString().toLowerCase();
       final channel = (r['channel'] ?? r['metadata']?['channel'] ?? '').toString().toUpperCase();
       final category = r['metadata']?['category'] ?? r['category'];
-      final categoryStr = (category ?? '').toString();
+      final categoryStr = (category is Map ? category['name'] : category ?? '').toString();
       final tagLabel = _formatTag(tag);
+      final approvalStatus = (r['approvalStatus'] ?? '').toString().toLowerCase();
+      final isPendingApproval = approvalStatus == 'pending';
+      final isApproved = approvalStatus == 'approved';
+      isRejected = approvalStatus == 'rejected';
+      rejectionReason = (r['rejectionReason'] ?? '').toString().trim();
+      final approverName = r['approver']?['name']?.toString() ?? 'Manager';
       
       final bool isExpense = dirTab == 'expense' || movementType == 'expense' || (tag == 'business_expense' && dirTab != 'out' && movementType != 'cash out');
       final bool isCashOut = (dir == 'out' && !isExpense) || dirTab == 'out' || movementType == 'cash out' || tag == 'outflow';
@@ -295,30 +303,50 @@ class _NotificationRowState extends State<_NotificationRow> {
       title = categoryStr.isNotEmpty ? categoryStr : tagLabel;
       metaLine = '$tagLabel • $dateStr';
       
-      if (isCashIn) {
+      if (isPendingApproval) {
+        avatarBg = const Color(0xFFFEF3C7);
+        avatarIconColor = const Color(0xFFD97706);
+        avatarIcon = Icons.hourglass_top_rounded;
+        rightTopLabel = (isCashOut || isExpense) ? '-৳${amt.toStringAsFixed(2)}' : '+৳${amt.toStringAsFixed(2)}';
+        rightBottomLabel = 'PENDING APPROVAL';
+        expandedFullMsg = 'Transaction submitted and awaiting manager review.';
+      } else if (isRejected) {
+        avatarBg = const Color(0xFFFEF2F2);
+        avatarIconColor = const Color(0xFFDC2626);
+        avatarIcon = Icons.cancel_rounded;
+        rightTopLabel = (isCashOut || isExpense) ? '-৳${amt.toStringAsFixed(2)}' : '+৳${amt.toStringAsFixed(2)}';
+        rightBottomLabel = 'REJECTED';
+        expandedFullMsg = 'Transaction was rejected by $approverName.${rejectionReason.isNotEmpty ? " Reason: $rejectionReason" : ""}';
+      } else if (isCashIn) {
         avatarBg = const Color(0xFFF0FDF4);
         avatarIconColor = const Color(0xFF16A34A);
-        avatarIcon = Icons.arrow_downward_rounded;
+        avatarIcon = isApproved ? Icons.check_circle_rounded : Icons.arrow_downward_rounded;
         
         rightTopLabel = '+৳${amt.toStringAsFixed(2)}';
         rightBottomLabel = channel.isNotEmpty ? channel : 'CASH IN';
-        expandedFullMsg = 'Cash IN transaction logged for ৳${amt.toStringAsFixed(2)}.';
+        expandedFullMsg = isApproved
+            ? 'Cash IN transaction approved by $approverName.'
+            : 'Cash IN transaction logged for ৳${amt.toStringAsFixed(2)}.';
       } else if (isCashOut) {
         avatarBg = const Color(0xFFFFFBEB);
         avatarIconColor = const Color(0xFFD97706);
-        avatarIcon = Icons.arrow_upward_rounded;
+        avatarIcon = isApproved ? Icons.check_circle_rounded : Icons.arrow_upward_rounded;
         
         rightTopLabel = '-৳${amt.toStringAsFixed(2)}';
         rightBottomLabel = channel.isNotEmpty ? channel : 'CASH OUT';
-        expandedFullMsg = 'Cash OUT transaction logged for ৳${amt.toStringAsFixed(2)}.';
+        expandedFullMsg = isApproved
+            ? 'Cash OUT transaction approved by $approverName.'
+            : 'Cash OUT transaction logged for ৳${amt.toStringAsFixed(2)}.';
       } else {
         avatarBg = const Color(0xFFFEF2F2);
         avatarIconColor = const Color(0xFFDC2626);
-        avatarIcon = Icons.arrow_upward_rounded;
+        avatarIcon = isApproved ? Icons.check_circle_rounded : Icons.arrow_upward_rounded;
         
         rightTopLabel = '-৳${amt.toStringAsFixed(2)}';
         rightBottomLabel = 'EXPENSE';
-        expandedFullMsg = 'Expense recorded for ৳${amt.toStringAsFixed(2)}.';
+        expandedFullMsg = isApproved
+            ? 'Expense approved by $approverName.'
+            : 'Expense recorded for ৳${amt.toStringAsFixed(2)}.';
       }
       
       expandedRef = r['id']?.toString().toUpperCase() ?? '';
@@ -437,6 +465,22 @@ class _NotificationRowState extends State<_NotificationRow> {
                             Expanded(child: SelectableText(expandedRef, style: const TextStyle(fontSize: 11, color: AppTheme.secondaryText, fontFamily: 'monospace'))),
                           ],
                         ),
+                      if (isRejected && rejectionReason.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEF2F2),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: const Color(0xFFFECACA)),
+                          ),
+                          child: Text(
+                            'Reason: $rejectionReason',
+                            style: const TextStyle(fontSize: 12, color: Color(0xFF991B1B), fontWeight: FontWeight.w500),
+                          ),
+                        ),
+                      ],
                       
                       if (note != null && note.isNotEmpty) ...[
                         const SizedBox(height: 10),

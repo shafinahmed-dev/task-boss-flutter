@@ -1508,8 +1508,9 @@ export class LedgerService {
         collector: { select: { id: true, name: true, handle: true } },
         custodian: { select: { id: true, name: true, companyId: true } },
         category: { select: { id: true, name: true } },
-        ledger: { select: { id: true, name: true, code: true } },
+        ledger: { select: { id: true, name: true, code: true, company: { select: { id: true, name: true } } } },
         segment: { select: { id: true, name: true } },
+        wallet: { select: { id: true, name: true, type: true } },
       },
     });
 
@@ -1550,8 +1551,9 @@ export class LedgerService {
         approver: { select: { id: true, name: true, handle: true } },
         custodian: { select: { id: true, name: true, companyId: true } },
         category: { select: { id: true, name: true } },
-        ledger: { select: { id: true, name: true, code: true } },
+        ledger: { select: { id: true, name: true, code: true, company: { select: { id: true, name: true } } } },
         segment: { select: { id: true, name: true } },
+        wallet: { select: { id: true, name: true, type: true } },
       },
     });
 

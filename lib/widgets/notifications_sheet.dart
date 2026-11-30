@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/app_state.dart';
+import 'transaction_detail_sheet.dart';
+
 
 class NotificationsSheet extends StatefulWidget {
   const NotificationsSheet({super.key});
@@ -47,6 +49,8 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
       if (isManager) {
         app.fetchPendingMovements();
       }
+      // Mark unread approved/rejected alerts as seen when sheet is opened
+      app.markEmployeeAlertsRead();
     });
   }
 
@@ -99,67 +103,85 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
     if (notes.isNotEmpty) captionParts.add(notes);
     final captionText = captionParts.join(' • ');
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFEF3C7).withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: const Color(0xFFFDE68A),
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: () {
+        showModalBottomSheet(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: Colors.transparent,
+          builder: (_) => TransactionDetailSheet(
+            transaction: m,
+            isPending: true,
+          ),
+        ).then((_) {
+          if (context.mounted) {
+            context.read<AppState>().fetchPendingMovements();
+          }
+        });
+      },
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFEF3C7).withValues(alpha: 0.35),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: const Color(0xFFFDE68A),
+          ),
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Text(
-                  segmentName,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
-                    color: Color(0xFF0F172A),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Text(
+                    segmentName,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                      color: Color(0xFF0F172A),
+                    ),
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  overflow: TextOverflow.ellipsis,
                 ),
+                const SizedBox(width: 8),
+                Text(
+                  '${isOut ? '-' : '+'}৳ $amt',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                    color: isOut ? const Color(0xFFEF4444) : const Color(0xFF10B981),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Submitted by $collectorName • $ledgerName',
+              style: const TextStyle(
+                fontSize: 12,
+                color: Color(0xFF64748B),
+                fontWeight: FontWeight.w500,
               ),
-              const SizedBox(width: 8),
+            ),
+            if (captionText.isNotEmpty) ...[
+              const SizedBox(height: 6),
               Text(
-                '${isOut ? '-' : '+'}৳ $amt',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 15,
-                  color: isOut ? const Color(0xFFEF4444) : const Color(0xFF10B981),
+                captionText,
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: Color(0xFF64748B),
+                  fontStyle: FontStyle.italic,
                 ),
               ),
             ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Submitted by $collectorName • $ledgerName',
-            style: const TextStyle(
-              fontSize: 12,
-              color: Color(0xFF64748B),
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          if (captionText.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              captionText,
-              style: const TextStyle(
-                fontSize: 11,
-                color: Color(0xFF64748B),
-                fontStyle: FontStyle.italic,
-              ),
-            ),
+            const SizedBox(height: 12),
+            _buildMovementActionButtons(movementId),
           ],
-          const SizedBox(height: 12),
-          _buildMovementActionButtons(movementId),
-        ],
+        ),
       ),
     );
   }
@@ -187,9 +209,44 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
             visualDensity: VisualDensity.compact,
           ),
           onPressed: () async {
+            final reasonController = TextEditingController();
+            final reason = await showDialog<String>(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                title: const Text('Decline Transaction', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Please provide a reason for declining:', style: TextStyle(fontSize: 13, color: Color(0xFF64748B))),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: reasonController,
+                      maxLines: 2,
+                      autofocus: true,
+                      decoration: InputDecoration(
+                        hintText: 'e.g., Incomplete receipt or incorrect amount',
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        contentPadding: const EdgeInsets.all(10),
+                      ),
+                    ),
+                  ],
+                ),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(ctx, null), child: const Text('Cancel')),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFEF4444), foregroundColor: Colors.white),
+                    onPressed: () => Navigator.pop(ctx, reasonController.text.trim()),
+                    child: const Text('Decline'),
+                  ),
+                ],
+              ),
+            );
+            if (reason == null) return;
             setState(() => _processingId = movementId);
             final messenger = ScaffoldMessenger.of(context);
-            final success = await app.rejectMovement(movementId, 'Declined by manager');
+            final success = await app.rejectMovement(movementId, reason.isNotEmpty ? reason : 'Declined by manager');
             if (mounted) {
               setState(() => _processingId = null);
               if (success) {
@@ -750,7 +807,20 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
                             final isAuditOut = item['direction'] == 'out' || item['type'] == 'CASH_OUT';
                             final rejectionReason = item['rejectionReason']?.toString() ?? '';
 
-                            return Container(
+                            return InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () {
+                                showModalBottomSheet(
+                                  context: context,
+                                  isScrollControlled: true,
+                                  backgroundColor: Colors.transparent,
+                                  builder: (_) => TransactionDetailSheet(
+                                    transaction: item,
+                                    isPending: false,
+                                  ),
+                                );
+                              },
+                              child: Container(
                               margin: const EdgeInsets.only(bottom: 10),
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
@@ -816,6 +886,7 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
                                   ),
                                 ],
                               ),
+                            ),
                             );
                           }
 
