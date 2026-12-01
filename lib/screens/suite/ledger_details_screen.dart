@@ -1097,7 +1097,6 @@ class _LedgerDetailsScreenState extends State<LedgerDetailsScreen> {
                         onChanged: (v) => setState(() => _searchQuery = v),
                         decoration: InputDecoration(
                           hintText: 'Search categories by name...',
-                           hintText: 'Search categories by name...',
                           prefixIcon: const Icon(Icons.search_rounded, color: Color(0xFF64748B)),
                           filled: true,
                           fillColor: const Color(0xFFF1F5F9),
