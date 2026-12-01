@@ -320,6 +320,7 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
     final receiptUrl = t['receiptUrl']?.toString() ?? t['photoUrl']?.toString() ?? t['metadata']?['receiptUrl']?.toString() ?? t['metadata']?['photoUrl']?.toString() ?? '';
 
     return InkWell(
+      borderRadius: BorderRadius.circular(14),
       onTap: () {
         final txMap = Map<String, dynamic>.from(t);
         txMap['title'] = isIncoming ? 'Incoming Handover' : 'Outgoing Handover';
@@ -380,7 +381,6 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
           ),
         );
       },
-      borderRadius: BorderRadius.circular(14),
       child: Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
