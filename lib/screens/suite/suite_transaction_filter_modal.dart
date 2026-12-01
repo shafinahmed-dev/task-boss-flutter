@@ -316,12 +316,12 @@ class _SuiteAdvanceFilterModalState extends State<SuiteAdvanceFilterModal> {
                   const SizedBox(height: 20),
                 ],
                 if (availableSegments.isNotEmpty || (_current.segmentName != null && _current.segmentName != 'all')) ...[
-                  _buildSectionHeader('Segment'),
+                  _buildSectionHeader('Category'),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      _buildChip('All Segments', _current.segmentName == null || _current.segmentName == 'all', () => setState(() => _current.segmentName = 'all')),
+                      _buildChip('All Categories', _current.segmentName == null || _current.segmentName == 'all', () => setState(() => _current.segmentName = 'all')),
                       ...availableSegments.map((seg) => _buildChip(seg, _current.segmentName == seg, () => setState(() => _current.segmentName = seg))),
                     ],
                   ),

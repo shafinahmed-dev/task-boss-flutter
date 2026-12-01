@@ -242,7 +242,7 @@ class _LedgerDetailsScreenState extends State<LedgerDetailsScreen> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         const Text(
-                          'Add Segment',
+                          'Add Category',
                           style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
                         ),
                         IconButton(
@@ -256,7 +256,7 @@ class _LedgerDetailsScreenState extends State<LedgerDetailsScreen> {
                       Text(modalError!, style: const TextStyle(color: Colors.red, fontSize: 13)),
                       const SizedBox(height: 8),
                     ],
-                    const Text('Segment Name *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF475569))),
+                    const Text('Category Name *', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF475569))),
                     const SizedBox(height: 6),
                     TextField(
                       controller: nameCtrl,
@@ -274,7 +274,7 @@ class _LedgerDetailsScreenState extends State<LedgerDetailsScreen> {
                         onPressed: saving ? null : () async {
                           final name = nameCtrl.text.trim();
                           if (name.isEmpty) {
-                            setSheetState(() => modalError = 'Segment name cannot be empty.');
+                            setSheetState(() => modalError = 'Category name cannot be empty.');
                             return;
                           }
                           setSheetState(() {
@@ -290,7 +290,7 @@ class _LedgerDetailsScreenState extends State<LedgerDetailsScreen> {
                             } else {
                               setSheetState(() {
                                 saving = false;
-                                modalError = app.errorMessage ?? 'Failed to create segment.';
+                                modalError = app.errorMessage ?? 'Failed to create category.';
                               });
                             }
                           } catch (e) {
@@ -308,7 +308,7 @@ class _LedgerDetailsScreenState extends State<LedgerDetailsScreen> {
                         ),
                         child: saving
                             ? const CircularProgressIndicator(color: Colors.white)
-                            : const Text('Create Segment', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                            : const Text('Create Category', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -654,7 +654,7 @@ class _LedgerDetailsScreenState extends State<LedgerDetailsScreen> {
               ),
               pw.Padding(
                 padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                child: pw.Text('Segment Summary', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: const PdfColor.fromInt(0xFF475569))),
+                child: pw.Text('Category Summary', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: const PdfColor.fromInt(0xFF475569))),
               ),
               pw.Padding(
                 padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -750,7 +750,7 @@ class _LedgerDetailsScreenState extends State<LedgerDetailsScreen> {
                       pw.Text('Filter: "$_searchQuery"', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: const PdfColor.fromInt(0xFF0F172A))),
                     pw.SizedBox(height: 2),
                     pw.Text('Generated: ${_formatPdfDateTime(DateTime.now().toIso8601String()).replaceAll('\n', ' ')}', style: const pw.TextStyle(fontSize: 8, color: PdfColor.fromInt(0xFF64748B))),
-                    pw.Text('Active Segments: ${activeSegments.length}', style: const pw.TextStyle(fontSize: 8, color: PdfColor.fromInt(0xFF64748B))),
+                    pw.Text('Active Categories: ${activeSegments.length}', style: const pw.TextStyle(fontSize: 8, color: PdfColor.fromInt(0xFF64748B))),
                   ],
                 ),
               ],
@@ -1067,7 +1067,7 @@ class _LedgerDetailsScreenState extends State<LedgerDetailsScreen> {
                   children: [
                     IconButton(
                       icon: const Icon(Icons.add_circle_outline_rounded, color: Color(0xFF0F172A)),
-                      tooltip: 'Add Segment',
+                      tooltip: 'Add Category',
                       onPressed: _showAddSegmentModal,
                     ),
                     IconButton(
@@ -1096,7 +1096,8 @@ class _LedgerDetailsScreenState extends State<LedgerDetailsScreen> {
                         controller: _searchCtrl,
                         onChanged: (v) => setState(() => _searchQuery = v),
                         decoration: InputDecoration(
-                          hintText: 'Search segments by name...',
+                          hintText: 'Search categories by name...',
+                           hintText: 'Search categories by name...',
                           prefixIcon: const Icon(Icons.search_rounded, color: Color(0xFF64748B)),
                           filled: true,
                           fillColor: const Color(0xFFF1F5F9),
@@ -1116,7 +1117,7 @@ class _LedgerDetailsScreenState extends State<LedgerDetailsScreen> {
                                     Icon(Icons.folder_open_rounded, size: 48, color: Color(0xFF94A3B8)),
                                     SizedBox(height: 12),
                                     Text(
-                                      'No segments created by managers yet.',
+                                      'No categories created by managers yet.',
                                       style: TextStyle(color: Color(0xFF64748B), fontSize: 14),
                                     ),
                                   ],

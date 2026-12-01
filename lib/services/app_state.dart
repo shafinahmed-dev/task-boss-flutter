@@ -63,6 +63,43 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   // Employee unread alert tracking
   final Set<String> _seenAlertIds = {};
+  String? _lastSeenAlertAt;
+
+  Future<void> _loadSeenAlerts() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final uid = user?.userId ?? '';
+      List<String> list = [];
+      if (uid.isNotEmpty) {
+        list = prefs.getStringList('seen_alert_ids_$uid') ?? [];
+        _lastSeenAlertAt = prefs.getString('last_seen_alert_at_$uid');
+      }
+      if (list.isEmpty) {
+        list = prefs.getStringList('seen_alert_ids_active') ?? [];
+        _lastSeenAlertAt ??= prefs.getString('last_seen_alert_at_active');
+      }
+      _seenAlertIds.clear();
+      _seenAlertIds.addAll(list);
+    } catch (_) {}
+  }
+
+  Future<void> _saveSeenAlerts() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final uid = user?.userId ?? '';
+      final list = _seenAlertIds.toList();
+      if (uid.isNotEmpty) {
+        await prefs.setStringList('seen_alert_ids_$uid', list);
+        if (_lastSeenAlertAt != null) {
+          await prefs.setString('last_seen_alert_at_$uid', _lastSeenAlertAt!);
+        }
+      }
+      await prefs.setStringList('seen_alert_ids_active', list);
+      if (_lastSeenAlertAt != null) {
+        await prefs.setString('last_seen_alert_at_active', _lastSeenAlertAt!);
+      }
+    } catch (_) {}
+  }
 
   int get employeeUnreadCount {
     if (userRole != 'EMPLOYEE') return 0;
@@ -72,6 +109,15 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       if (status == 'approved' || status == 'rejected') {
         final id = item['id']?.toString() ?? '';
         if (id.isNotEmpty && !_seenAlertIds.contains(id)) {
+          // Also check timestamp if _lastSeenAlertAt exists
+          final updatedAt = item['updatedAt'] ?? item['createdAt'];
+          if (_lastSeenAlertAt != null && updatedAt != null) {
+            final updateTime = DateTime.tryParse(updatedAt.toString());
+            final seenTime = DateTime.tryParse(_lastSeenAlertAt!);
+            if (updateTime != null && seenTime != null && updateTime.isBefore(seenTime)) {
+              continue;
+            }
+          }
           count++;
         }
       }
@@ -79,8 +125,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     return count;
   }
 
-  void markEmployeeAlertsRead() {
+  Future<void> markEmployeeAlertsRead() async {
     bool changed = false;
+    _lastSeenAlertAt = DateTime.now().toUtc().add(const Duration(seconds: 5)).toIso8601String();
     for (final item in _employeeTransactions) {
       final status = (item['approvalStatus'] ?? '').toString().toLowerCase();
       if (status == 'approved' || status == 'rejected') {
@@ -90,7 +137,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         }
       }
     }
-    if (changed) notifyListeners();
+    await _saveSeenAlerts();
+    if (changed || true) notifyListeners();
   }
 
   Future<void> _fetchEmployeeNotifications() async {
@@ -875,6 +923,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
               ? parsedUser.department
               : (cachedDepartment.isNotEmpty ? cachedDepartment : parsedUser.department),
         );
+        await _loadSeenAlerts();
         await _fetchBalanceData();
         await fetchPendingTransfers();
         if (userRole == 'EMPLOYEE') {
@@ -1000,6 +1049,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     user = finalUser;
     await prefs.setString('@auth_token', newToken);
     await prefs.setString('@auth_user', jsonEncode(finalUser.toJson()));
+    await _loadSeenAlerts();
     if (uid.isNotEmpty) {
       await prefs.setString('pref_designation_$uid', finalUser.designation);
       await prefs.setString('pref_department_$uid', finalUser.department);

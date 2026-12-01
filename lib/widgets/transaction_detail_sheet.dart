@@ -367,7 +367,7 @@ class _TransactionDetailSheetState extends State<TransactionDetailSheet> {
               _buildDetailRow(Icons.confirmation_number_outlined, 'Receipt / Voucher #', receiptNo),
             _buildDetailRow(Icons.business_rounded, 'Concern', concern),
             _buildDetailRow(Icons.account_balance_wallet_rounded, 'Ledger', ledger),
-            _buildDetailRow(Icons.folder_open_rounded, 'Segment', segment),
+            _buildDetailRow(Icons.folder_open_rounded, 'Category', segment),
             _buildDetailRow(Icons.person_rounded, 'Submitter', member),
             _buildDetailRow(Icons.payment_rounded, 'Payment Method', paymentMethod),
             _buildDetailRow(Icons.calendar_today_rounded, 'Date & Time', dateTime),

@@ -454,12 +454,12 @@ class _CaptureState extends State<CaptureMovementScreen> {
         builder: (ctx, setModalState) => Padding(
           padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom + 16, left: 16, right: 16, top: 16),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('New Segment', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+            const Text('New Category', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
             const SizedBox(height: 16),
             TextField(
               controller: TextEditingController(text: name),
               onChanged: (val) => name = val,
-              decoration: InputDecoration(labelText: 'Segment Name', border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))),
+              decoration: InputDecoration(labelText: 'Category Name', border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))),
             ),
             const SizedBox(height: 20),
             SizedBox(
@@ -1558,7 +1558,7 @@ class _CaptureState extends State<CaptureMovementScreen> {
             Icon(Icons.category_outlined, size: 18, color: Color(0xFF0F172A)),
             SizedBox(width: 8),
             Text(
-              'Segment',
+              'Category',
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.bold,
@@ -1575,7 +1575,7 @@ class _CaptureState extends State<CaptureMovementScreen> {
             controller: _categorySearchCtrl,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
-              hintText: 'Search or type new segment...',
+              hintText: 'Search or type new category...',
               hintStyle: const TextStyle(fontSize: 13, color: Color(0xFF94A3B8)),
               prefixIcon: const Icon(Icons.search_rounded, size: 18, color: Color(0xFF64748B)),
               contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),

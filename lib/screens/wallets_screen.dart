@@ -1030,7 +1030,7 @@ class _WalletsScreenState extends State<WalletsScreen> {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Assign employees who can record expenses and view segments in this ledger.',
+                    'Assign employees who can record expenses and view categories in this ledger.',
                     style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                   ),
                   const SizedBox(height: 16),
