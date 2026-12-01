@@ -492,7 +492,7 @@ class _CustodyHandoverScreenState extends State<CustodyHandoverScreen> {
                   size: 18, color: AppTheme.slateMid),
               SizedBox(width: 8),
               Text(
-                'Source Wallet & Payment',
+                'Payment Method',
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
                   fontSize: 13,

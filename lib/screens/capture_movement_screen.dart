@@ -968,7 +968,7 @@ class _CaptureState extends State<CaptureMovementScreen> {
                       Icon(Icons.account_balance_wallet_outlined, size: 18, color: AppTheme.slateMid),
                       SizedBox(width: 8),
                       Text(
-                        'Source Wallet & Method',
+                        'Payment Method',
                         style: TextStyle(
                           fontWeight: FontWeight.w600,
                           fontSize: 13,
