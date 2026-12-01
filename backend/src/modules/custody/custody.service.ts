@@ -967,20 +967,27 @@ export class CustodyService {
 
     for (const t of transfers) {
       const meta = (t.metadata as any) || {};
+      const cachedMeta = (this.transferMetadata.get(t.id) || this.transferMetadata.get(t.idempotencyKey) || {}) as any;
       const isSender = custodianIds.includes(t.fromCustodianId) || t.fromCustodian?.linkedUserId === userId;
       const senderName = t.fromCustodian?.linkedUser?.name || t.fromCustodian?.name || meta.senderName || 'Sender';
       const receiverName = t.toCustodian?.linkedUser?.name || t.toCustodian?.name || meta.recipientName || 'Receiver';
-      const channel = meta.paymentMethod || meta.channel || 'Physical Cash';
-      const voucher = meta.voucherNumber || 'HND-TRANSFER';
+      const channel = meta.paymentMethod || meta.channel || cachedMeta.channel || 'Physical Cash';
+      const voucher = meta.voucherNumber || cachedMeta.voucherNumber || `HND-${t.id.substring(0, 8).toUpperCase()}`;
+      const noteStr = t.notes || meta.note || meta.notes || cachedMeta.note || '';
+      const receiptUrlStr = meta.receiptUrl || meta.photoUrl || cachedMeta.receiptUrl || cachedMeta.photoUrl || '';
 
       const item = {
         id: t.id,
         amount: Number(t.amount || 0),
-        fee: Number(t.fee || 0),
+        fee: Number(t.fee || meta.fee || cachedMeta.fee || 0),
         status: t.status,
         voucherNumber: voucher,
         channel: channel,
-        note: t.notes || meta.note || '',
+        paymentMethod: channel,
+        note: noteStr,
+        notes: noteStr,
+        receiptUrl: receiptUrlStr,
+        photoUrl: receiptUrlStr,
         isSender,
         isIncoming: !isSender,
         direction: isSender ? 'out' : 'in',
@@ -1062,17 +1069,35 @@ export class CustodyService {
     const enrichedPendingTransfers = pendingTransfers.map((t) => {
       const meta =
         this.transferMetadata.get(t.id) ||
-        this.transferMetadata.get(t.idempotencyKey);
-      const receiptNo = `HND-${t.id.substring(0, 8).toUpperCase()}`;
+        this.transferMetadata.get(t.idempotencyKey) ||
+        (t.metadata as any) ||
+        {};
+      const receiptNo = meta.voucherNumber || `HND-${t.id.substring(0, 8).toUpperCase()}`;
+      const noteStr = t.notes || meta.note || meta.notes || '';
+      const receiptUrlStr = meta.receiptUrl || meta.photoUrl || '';
+      const channelVal = meta.paymentMethod || meta.channel || 'Physical Cash';
       return {
         ...t,
         receiptNo,
-        fee: meta?.fee ?? 0,
-        channel: meta?.channel ?? 'cash',
+        voucherNumber: receiptNo,
+        fee: Number(t.fee || meta.fee || 0),
+        channel: channelVal,
+        paymentMethod: channelVal,
+        note: noteStr,
+        notes: noteStr,
+        receiptUrl: receiptUrlStr,
+        photoUrl: receiptUrlStr,
+        senderName: t.fromCustodian?.linkedUser?.name || t.fromCustodian?.name || meta.senderName || 'Sender',
+        receiverName: t.toCustodian?.linkedUser?.name || t.toCustodian?.name || meta.recipientName || 'Receiver',
+        isIncoming: true,
         metadata: {
           baseAmount: Number(t.amount),
-          fee: meta?.fee ?? 0,
-          channel: meta?.channel ?? 'cash',
+          fee: Number(t.fee || meta.fee || 0),
+          channel: channelVal,
+          paymentMethod: channelVal,
+          note: noteStr,
+          receiptUrl: receiptUrlStr,
+          photoUrl: receiptUrlStr,
         },
       };
     });

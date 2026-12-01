@@ -316,8 +316,72 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
     final voucher = t['voucherNumber'] ?? 'Transfer';
     final transferId = t['id'].toString();
     final channel = t['channel']?.toString() ?? 'Physical Cash';
+    final note = t['note']?.toString() ?? t['notes']?.toString() ?? '';
+    final receiptUrl = t['receiptUrl']?.toString() ?? t['photoUrl']?.toString() ?? t['metadata']?['receiptUrl']?.toString() ?? t['metadata']?['photoUrl']?.toString() ?? '';
 
-    return Container(
+    return InkWell(
+      onTap: () {
+        final txMap = Map<String, dynamic>.from(t);
+        txMap['title'] = isIncoming ? 'Incoming Handover' : 'Outgoing Handover';
+        txMap['direction'] = isIncoming ? 'IN' : 'OUT';
+        txMap['userName'] = sender;
+        txMap['ledgerName'] = channel;
+        txMap['segmentName'] = 'Custody Transfer';
+        showModalBottomSheet(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: Colors.transparent,
+          builder: (_) => TransactionDetailSheet(
+            transaction: txMap,
+            isPending: true,
+            onApprove: isIncoming ? () async {
+              Navigator.pop(context);
+              setState(() => _processingId = transferId);
+              try {
+                await context.read<AppState>().acceptHandover(transferId);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Handover accepted successfully!'),
+                      backgroundColor: Color(0xFF059669),
+                    ),
+                  );
+                }
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Failed to accept: $e'),
+                      backgroundColor: const Color(0xFFDC2626),
+                    ),
+                  );
+                }
+              } finally {
+                if (mounted) setState(() => _processingId = null);
+              }
+            } : null,
+            onReject: isIncoming ? (reason) async {
+              Navigator.pop(context);
+              setState(() => _processingId = transferId);
+              try {
+                final success = await context.read<AppState>().declineHandover(transferId);
+                if (success && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Handover declined.'),
+                      backgroundColor: Color(0xFFEF4444),
+                    ),
+                  );
+                }
+              } finally {
+                if (mounted) setState(() => _processingId = null);
+              }
+            } : null,
+          ),
+        );
+      },
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -363,7 +427,9 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
                     ),
                     if (isIncoming) ...[
                       const SizedBox(height: 4),
-                      Row(
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
                         children: [
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
@@ -376,6 +442,49 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
                               style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF4338CA)),
                             ),
                           ),
+                          if (note.isNotEmpty)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF1F5F9),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.notes_rounded, size: 12, color: Color(0xFF475569)),
+                                  const SizedBox(width: 3),
+                                  ConstrainedBox(
+                                    constraints: const BoxConstraints(maxWidth: 150),
+                                    child: Text(
+                                      note,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 11, color: Color(0xFF475569)),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          if (receiptUrl.isNotEmpty)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFDCFCE7),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.receipt_long_rounded, size: 12, color: Color(0xFF15803D)),
+                                  SizedBox(width: 3),
+                                  Text(
+                                    'Receipt Attached',
+                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF15803D)),
+                                  ),
+                                ],
+                              ),
+                            ),
                         ],
                       ),
                     ],
