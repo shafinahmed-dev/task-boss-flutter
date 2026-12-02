@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 import 'package:task_boss/theme.dart';
@@ -28,7 +30,115 @@ class _CustodyHandoverScreenState extends State<CustodyHandoverScreen> {
   String? _selectedWalletId;
   String? _selectedPaymentMethod;
 
+  Uint8List? _selectedReceiptBytes;
+  String? _selectedReceiptName;
   Map<String, dynamic>? _lastSavedReceipt;
+
+  Future<void> _pickImage(ImageSource source) async {
+    try {
+      final picker = ImagePicker();
+      final pickedFile = await picker.pickImage(
+        source: source,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 80,
+      );
+      if (pickedFile != null) {
+        final bytes = await pickedFile.readAsBytes();
+        setState(() {
+          _selectedReceiptBytes = bytes;
+          _selectedReceiptName = pickedFile.name;
+        });
+      }
+    } catch (e) {
+      debugPrint("Error picking receipt image: $e");
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("Failed to select image: $e")),
+        );
+      }
+    }
+  }
+
+  void _showImageSourceSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => Container(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 16),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE2E8F0),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const Text(
+                "Attach Receipt / Voucher",
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF0F172A),
+                ),
+              ),
+              const SizedBox(height: 16),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.camera_alt_rounded, color: Color(0xFF0F172A), size: 20),
+                ),
+                title: const Text("Take Photo", style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                subtitle: const Text("Capture memo or bill using camera", style: TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+                onTap: () {
+                  Navigator.pop(sheetCtx);
+                  _pickImage(ImageSource.camera);
+                },
+              ),
+              const Divider(height: 16),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.photo_library_rounded, color: Color(0xFF0F172A), size: 20),
+                ),
+                title: const Text("Choose from Gallery", style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                subtitle: const Text("Select image from device photos", style: TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+                onTap: () {
+                  Navigator.pop(sheetCtx);
+                  _pickImage(ImageSource.gallery);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -197,6 +307,15 @@ class _CustodyHandoverScreenState extends State<CustodyHandoverScreen> {
     try {
       final receiptNo =
           'HND-${const Uuid().v4().substring(0, 8).toUpperCase()}';
+      String? base64ReceiptUrl;
+      if (_selectedReceiptBytes != null) {
+        final name = (_selectedReceiptName ?? "").toLowerCase();
+        final mime = name.endsWith(".jpg") || name.endsWith(".jpeg")
+            ? "jpeg"
+            : (name.endsWith(".webp") ? "webp" : "png");
+        base64ReceiptUrl = "data:image/$mime;base64,${base64Encode(_selectedReceiptBytes!)}";
+      }
+
       final payload = {
         'idempotencyKey': const Uuid().v4(),
         'fromCustodianId': app.user!.custodianId,
@@ -207,6 +326,7 @@ class _CustodyHandoverScreenState extends State<CustodyHandoverScreen> {
         'currency': 'BDT',
         'walletId': selectedWallet.id,
         'paymentMethod': paymentMethod,
+        'photoUrl': base64ReceiptUrl,
         'notes': noteText.isNotEmpty ? noteText : null,
         'note': noteText.isNotEmpty ? noteText : null,
         'metadata': {
@@ -218,6 +338,8 @@ class _CustodyHandoverScreenState extends State<CustodyHandoverScreen> {
           'notes': noteText,
           'voucherNumber': receiptNo,
           'recipientName': recipientName,
+          'receiptUrl': base64ReceiptUrl,
+          'photoUrl': base64ReceiptUrl,
         },
       };
 
@@ -253,6 +375,8 @@ class _CustodyHandoverScreenState extends State<CustodyHandoverScreen> {
           _feeCtl.clear();
           _noteCtl.clear();
           _selectedCustodianId = null;
+          _selectedReceiptBytes = null;
+          _selectedReceiptName = null;
         });
 
         if (mounted) {
@@ -744,6 +868,79 @@ class _CustodyHandoverScreenState extends State<CustodyHandoverScreen> {
               contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             ),
           ),
+          const SizedBox(height: 14),
+          const Text(
+            'Attach Receipt / Cash Memo',
+            style: TextStyle(
+              fontWeight: FontWeight.w600,
+              fontSize: 12,
+              color: Color(0xFF64748B),
+            ),
+          ),
+          const SizedBox(height: 6),
+          _selectedReceiptBytes != null
+              ? Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFCBD5E1)),
+                  ),
+                  child: Row(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image.memory(
+                          _selectedReceiptBytes!,
+                          width: 48,
+                          height: 48,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          _selectedReceiptName ?? 'receipt.png',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: Color(0xFF0F172A)),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded, size: 18, color: Color(0xFFEF4444)),
+                        onPressed: () => setState(() {
+                          _selectedReceiptBytes = null;
+                          _selectedReceiptName = null;
+                        }),
+                      ),
+                    ],
+                  ),
+                )
+              : InkWell(
+                  onTap: () {
+                    _showImageSourceSheet();
+                  },
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFCBD5E1)),
+                    ),
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.add_a_photo_outlined, size: 18, color: Color(0xFF64748B)),
+                        SizedBox(width: 8),
+                        Text(
+                          'Attach Receipt / Cash Memo',
+                          style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: Color(0xFF0F172A)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
         ],
       ),
     );

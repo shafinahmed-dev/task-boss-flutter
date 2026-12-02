@@ -8,8 +8,8 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service.js';
 import { Decimal } from '@prisma/client/runtime/library';
-import * as bcrypt from 'bcryptjs';
-import * as crypto from 'crypto';
+import * as fs from 'fs';
+import * as path from 'path';
 
 // ── DTOs ─────────────────────────────────────────────────────────────────
 
@@ -165,6 +165,35 @@ export class CustodyService {
       }
     }
 
+    let resolvedPhotoUrl = dto.metadata?.receiptUrl ?? dto.metadata?.photoUrl ?? (dto as any).receiptUrl ?? (dto as any).photoUrl ?? null;
+    if (resolvedPhotoUrl && typeof resolvedPhotoUrl === "string" && resolvedPhotoUrl.startsWith("data:image")) {
+      try {
+        const uploadsCandidateDirs = [
+          path.join(process.cwd(), "uploads", "receipts"),
+          path.join(process.cwd(), "backend", "uploads", "receipts"),
+        ];
+        let uploadsDir = uploadsCandidateDirs.find((d) => fs.existsSync(d));
+        if (!uploadsDir) {
+          uploadsDir = fs.existsSync(path.join(process.cwd(), "backend"))
+            ? path.join(process.cwd(), "backend", "uploads", "receipts")
+            : path.join(process.cwd(), "uploads", "receipts");
+          fs.mkdirSync(uploadsDir, { recursive: true });
+        }
+        const commaIdx = resolvedPhotoUrl.indexOf(",");
+        if (commaIdx !== -1) {
+          const mimePart = resolvedPhotoUrl.substring(0, commaIdx);
+          const base64Data = resolvedPhotoUrl.substring(commaIdx + 1);
+          const ext = mimePart.includes("png") ? "png" : mimePart.includes("webp") ? "webp" : "jpg";
+          const filename = "receipt_" + Date.now() + "_" + Math.random().toString(36).substring(2, 8) + "." + ext;
+          const filepath = path.join(uploadsDir, filename);
+          fs.writeFileSync(filepath, Buffer.from(base64Data, "base64"));
+          resolvedPhotoUrl = "/uploads/receipts/" + filename;
+        }
+      } catch (e) {
+        // If write fails, keep original
+      }
+    }
+
     const channelVal = String(dto.channel || dto.paymentMethod || dto.metadata?.paymentMethod || dto.metadata?.channel || 'cash');
 
     // Transfer amount stored on CustodyTransfer must strictly be baseAmount
@@ -185,13 +214,15 @@ export class CustodyService {
           paymentMethod: channelVal || 'Physical Cash',
           fee: Number(feeVal || 0),
           note: dto.notes || (dto as any).note || '',
+          receiptUrl: resolvedPhotoUrl,
+          photoUrl: resolvedPhotoUrl,
           ...(typeof dto.metadata === 'object' && dto.metadata !== null ? dto.metadata : {}),
         },
         status: 'pending',
       },
     });
 
-    const meta = { fee: feeVal, channel: channelVal, baseAmount: dto.amount };
+    const meta = { fee: feeVal, channel: channelVal, baseAmount: dto.amount, receiptUrl: resolvedPhotoUrl, photoUrl: resolvedPhotoUrl };
     this.transferMetadata.set(created.id, meta);
     this.transferMetadata.set(dto.idempotencyKey, meta);
 
