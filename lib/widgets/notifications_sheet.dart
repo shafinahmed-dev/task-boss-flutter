@@ -613,8 +613,9 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
           ],
         ],
       ),
-    );
-  }
+    ),
+  );
+}
 
   @override
   Widget build(BuildContext context) {
