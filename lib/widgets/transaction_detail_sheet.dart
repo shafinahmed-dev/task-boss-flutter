@@ -59,24 +59,95 @@ class _TransactionDetailSheetState extends State<TransactionDetailSheet> {
     return null;
   }
 
+  DateTime _parseDateTime(Map<String, dynamic> tx) {
+    final raw = tx['updatedAt'] ??
+        tx['respondedAt'] ??
+        tx['createdAt'] ??
+        tx['timestamp'] ??
+        tx['date'];
+    if (raw is DateTime) return raw.toLocal();
+    if (raw != null && raw.toString().trim().isNotEmpty) {
+      final parsed = DateTime.tryParse(raw.toString().trim());
+      if (parsed != null) return parsed.toLocal();
+    }
+    return DateTime.now();
+  }
 
-  Future<void> _handleReject(BuildContext context) async {
+  String _cleanText(dynamic val) {
+    if (val == null) return '';
+    final str = val.toString().trim();
+    if (str.isEmpty || str.toLowerCase() == 'null') return '';
+    return str;
+  }
+
+  void _showFullScreenReceipt(
+    BuildContext context, {
+    Uint8List? bytes,
+    String? imageUrl,
+  }) {
+    showDialog(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.black,
+        insetPadding: const EdgeInsets.all(12),
+        child: Stack(
+          children: [
+            InteractiveViewer(
+              minScale: 0.5,
+              maxScale: 4.0,
+              child: Center(
+                child: bytes != null
+                    ? Image.memory(bytes, fit: BoxFit.contain)
+                    : Image.network(
+                        imageUrl ?? '',
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, __, ___) => const Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Text(
+                            'Unable to load receipt image',
+                            style: TextStyle(color: Colors.white70),
+                          ),
+                        ),
+                      ),
+              ),
+            ),
+            Positioned(
+              top: 12,
+              right: 12,
+              child: IconButton(
+                onPressed: () => Navigator.pop(ctx),
+                style: IconButton.styleFrom(
+                  backgroundColor: Colors.black54,
+                  foregroundColor: Colors.white,
+                ),
+                icon: const Icon(Icons.close_rounded),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleReject(BuildContext context, {bool isHandover = false}) async {
     final reasonController = TextEditingController();
     final enteredReason = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text(
-          'Decline Transaction',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+        title: Text(
+          isHandover ? 'Decline Handover' : 'Decline Transaction',
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Please provide a reason for declining this transaction:',
-              style: TextStyle(fontSize: 13, color: Color(0xFF64748B)),
+            Text(
+              isHandover
+                  ? 'Please provide a reason for declining this handover:'
+                  : 'Please provide a reason for declining this transaction:',
+              style: const TextStyle(fontSize: 13, color: Color(0xFF64748B)),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -84,7 +155,7 @@ class _TransactionDetailSheetState extends State<TransactionDetailSheet> {
               maxLines: 3,
               autofocus: true,
               decoration: InputDecoration(
-                hintText: 'e.g., Incomplete receipt or incorrect amount',
+                hintText: 'e.g., Incorrect amount or unclear receipt',
                 hintStyle: const TextStyle(fontSize: 13, color: Color(0xFF94A3B8)),
                 filled: true,
                 fillColor: const Color(0xFFF8FAFC),
@@ -127,7 +198,7 @@ class _TransactionDetailSheetState extends State<TransactionDetailSheet> {
         if (widget.onReject != null) {
           widget.onReject!(enteredReason);
         } else {
-          final txId = widget.transaction['id']?.toString() ?? '';
+          final txId = _cleanText(widget.transaction['id']);
           if (txId.isNotEmpty) {
             final app = context.read<AppState>();
             final messenger = ScaffoldMessenger.of(context);
@@ -164,7 +235,7 @@ class _TransactionDetailSheetState extends State<TransactionDetailSheet> {
       if (widget.onApprove != null) {
         widget.onApprove!();
       } else {
-        final txId = widget.transaction['id']?.toString() ?? '';
+        final txId = _cleanText(widget.transaction['id']);
         if (txId.isNotEmpty) {
           final app = context.read<AppState>();
           final messenger = ScaffoldMessenger.of(context);
@@ -193,16 +264,148 @@ class _TransactionDetailSheetState extends State<TransactionDetailSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final transaction = widget.transaction;
-    final amount = double.tryParse((transaction['amount'] ?? 0).toString()) ?? 0.0;
-    final fee = double.tryParse((transaction['fee'] ?? 0).toString()) ?? 0.0;
+    final tx = widget.transaction;
+    final amount = double.tryParse((tx['amount'] ?? 0).toString()) ?? 0.0;
+    final fee = double.tryParse((tx['fee'] ?? 0).toString()) ?? 0.0;
+
+    final rawType = _cleanText(tx['type']).toUpperCase();
+    final rawTitle = _cleanText(tx['title']);
+    final rawVoucher = _cleanText(tx['voucherNumber']).isNotEmpty
+        ? _cleanText(tx['voucherNumber'])
+        : (_cleanText(tx['receiptNo']).isNotEmpty
+            ? _cleanText(tx['receiptNo'])
+            : _cleanText(tx['referenceCode']));
+
+    final bool isHandover = rawType.contains('HANDOVER') ||
+        rawType == 'CUSTODY_TRANSFER' ||
+        rawTitle.toLowerCase().contains('handover') ||
+        rawVoucher.toUpperCase().startsWith('HND-');
+
+    final voucherId = rawVoucher.isNotEmpty
+        ? (rawVoucher.startsWith('#') ? rawVoucher : '#$rawVoucher')
+        : (isHandover ? '#HND-TRANSFER' : '#TRX-RECORD');
+
+    final parsedDate = _parseDateTime(tx);
+    final formattedDate = DateFormat('MMM d, yyyy • h:mm a').format(parsedDate);
+
+    // Status resolution
+    final rawStatus = _cleanText(tx['status']).toUpperCase();
+    String statusLabel;
+    Color statusColor;
+    bool isRejectedOrDeclined = false;
+
+    if (widget.isPending || rawStatus == 'PENDING') {
+      statusLabel = 'Pending';
+      statusColor = const Color(0xFFD97706);
+    } else if (rawStatus == 'REJECTED' ||
+        rawType == 'MOVEMENT_REJECTED' ||
+        rawTitle.toLowerCase().contains('rejected')) {
+      statusLabel = 'Rejected';
+      statusColor = const Color(0xFFEF4444);
+      isRejectedOrDeclined = true;
+    } else if (rawStatus == 'DECLINED' ||
+        rawStatus == 'CANCELLED' ||
+        rawType == 'HANDOVER_DECLINED' ||
+        rawTitle.toLowerCase().contains('declined')) {
+      statusLabel = 'Declined';
+      statusColor = const Color(0xFFEF4444);
+      isRejectedOrDeclined = true;
+    } else if (rawStatus == 'CONFIRMED' ||
+        rawStatus == 'ACCEPTED' ||
+        rawType == 'HANDOVER_ACCEPTED' ||
+        rawTitle.toLowerCase().contains('accepted')) {
+      statusLabel = 'Accepted';
+      statusColor = const Color(0xFF10B981);
+    } else {
+      statusLabel = 'Approved';
+      statusColor = const Color(0xFF10B981);
+    }
+
+    // Rejection / Decline Reason (only shown when rejected/declined)
+    final reasonText = _cleanText(tx['declineReason']).isNotEmpty
+        ? _cleanText(tx['declineReason'])
+        : (_cleanText(tx['rejectionReason']).isNotEmpty
+            ? _cleanText(tx['rejectionReason'])
+            : _cleanText(tx['reason']));
+
+    // Actor resolution (From Sender to Recipient for handovers; Account Name for transactions)
+    String senderName = _cleanText(tx['senderName']).isNotEmpty
+        ? _cleanText(tx['senderName'])
+        : (_cleanText(tx['fromUserName']).isNotEmpty
+            ? _cleanText(tx['fromUserName'])
+            : _cleanText(tx['fromCustodianName']));
+    String recipientName = _cleanText(tx['recipientName']).isNotEmpty
+        ? _cleanText(tx['recipientName'])
+        : (_cleanText(tx['toUserName']).isNotEmpty
+            ? _cleanText(tx['toUserName'])
+            : _cleanText(tx['toCustodianName']));
+    final submitterName = _cleanText(tx['userName']).isNotEmpty
+        ? _cleanText(tx['userName'])
+        : (_cleanText(tx['submittedBy']).isNotEmpty
+            ? _cleanText(tx['submittedBy'])
+            : (_cleanText(tx['actorName']).isNotEmpty
+                ? _cleanText(tx['actorName'])
+                : 'Account User'));
+
+    if (senderName.isEmpty && submitterName.toLowerCase() != 'staff') {
+      senderName = submitterName;
+    }
+    if (recipientName.isEmpty) {
+      recipientName = _cleanText(tx['declinedBy']).isNotEmpty
+          ? _cleanText(tx['declinedBy'])
+          : (_cleanText(tx['acceptedBy']).isNotEmpty
+              ? _cleanText(tx['acceptedBy'])
+              : 'Recipient');
+    }
+
+    final actorLabel = isHandover ? 'Handover By:' : 'Transaction By:';
+    final actorValue = isHandover
+        ? 'From ${senderName.isNotEmpty ? senderName : 'Sender'} to $recipientName'
+        : submitterName;
+
+    final paymentMethod = _cleanText(tx['paymentMethod']).isNotEmpty
+        ? _cleanText(tx['paymentMethod'])
+        : (_cleanText(tx['channel']).isNotEmpty
+            ? _cleanText(tx['channel'])
+            : 'Physical Cash');
+
+    final category = _cleanText(tx['segmentName']).isNotEmpty
+        ? _cleanText(tx['segmentName'])
+        : (_cleanText(tx['categoryName']).isNotEmpty
+            ? _cleanText(tx['categoryName'])
+            : (isHandover ? 'Custody Transfer' : 'General'));
+
+    final ledger = _cleanText(tx['ledgerName']).isNotEmpty
+        ? _cleanText(tx['ledgerName'])
+        : (_cleanText(tx['walletName']).isNotEmpty
+            ? _cleanText(tx['walletName'])
+            : 'Main Wallet');
+
+    final note = _cleanText(tx['note']).isNotEmpty
+        ? _cleanText(tx['note'])
+        : _cleanText(tx['description']);
+
+    // Receipt Attachment resolution
+    final rawReceipt = _cleanText(tx['receiptUrl']).isNotEmpty
+        ? _cleanText(tx['receiptUrl'])
+        : _cleanText(tx['photoUrl']);
+    final resolvedReceiptUrl = _resolveReceiptUrl(rawReceipt);
+    final receiptBytes = _parseReceiptBytes(resolvedReceiptUrl);
+    final hasAttachment = receiptBytes != null || resolvedReceiptUrl.isNotEmpty;
+
+    // Direction for receipt modal
+    final direction = _cleanText(tx['direction']).toUpperCase();
+    final isInflow = direction == 'IN' || direction == 'INFLOW';
+    final receiptType = isHandover
+        ? (isInflow ? 'Handover Received' : 'Handover Sent')
+        : (isInflow ? 'Inflow' : 'Outflow');
 
     return Container(
       padding: EdgeInsets.only(
         bottom: MediaQuery.of(context).viewInsets.bottom + 24,
         left: 20,
         right: 20,
-        top: 20,
+        top: 16,
       ),
       decoration: const BoxDecoration(
         color: Colors.white,
@@ -223,176 +426,236 @@ class _TransactionDetailSheetState extends State<TransactionDetailSheet> {
                 ),
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 18),
+            // Top Header: Amount + Voucher ID on Left, Date on Right
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '৳ ${amount.toStringAsFixed(2)}',
-                      style: TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                        color: isInflow ? const Color(0xFF10B981) : const Color(0xFFEF4444),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF0F172A),
-                      ),
-                    ),
-                  ],
-                ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: isInflow ? const Color(0xFFD1FAE5) : const Color(0xFFFEE2E2),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        isInflow ? 'INFLOW' : 'OUTFLOW',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: isInflow ? const Color(0xFF059669) : const Color(0xFFDC2626),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '৳ ${amount.toStringAsFixed(2)}',
+                        style: const TextStyle(
+                          fontSize: 26,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF0F172A),
+                          letterSpacing: -0.5,
                         ),
                       ),
-                    ),
-                    if (isPendingApproval) ...[
                       const SizedBox(height: 4),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFEF3C7),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: const Color(0xFFFDE68A)),
-                        ),
-                        child: const Text(
-                          'PENDING REVIEW',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFFB45309),
-                          ),
+                      Text(
+                        voucherId,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF64748B),
                         ),
                       ),
                     ],
-                  ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    formattedDate,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF475569),
+                    ),
+                  ),
                 ),
               ],
             ),
-            const SizedBox(height: 20),
-            const Divider(color: Color(0xFFE2E8F0), height: 1),
-            const SizedBox(height: 16),
-            if (receiptNo.isNotEmpty)
-              _buildDetailRow(Icons.confirmation_number_outlined, 'Receipt / Voucher #', receiptNo),
-            _buildDetailRow(Icons.business_rounded, 'Concern', concern),
-            _buildDetailRow(Icons.account_balance_wallet_rounded, 'Ledger', ledger),
-            _buildDetailRow(Icons.folder_open_rounded, 'Category', segment),
-            _buildDetailRow(Icons.person_rounded, 'Submitter', member),
-            _buildDetailRow(Icons.payment_rounded, 'Payment Method', paymentMethod),
-            _buildDetailRow(Icons.calendar_today_rounded, 'Date & Time', dateTime),
-            if (note.isNotEmpty) _buildDetailRow(Icons.note_rounded, 'Notes', note),
-            const SizedBox(height: 20),
-            const Text(
-              'Receipt / Cash Memo',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF64748B),
-              ),
+            const Divider(height: 28, color: Color(0xFFE2E8F0)),
+
+            // Structured Detail Rows
+            _buildDetailRow(
+              isHandover ? 'Handover:' : 'Transaction:',
+              statusLabel,
+              valueColor: statusColor,
             ),
-            const SizedBox(height: 8),
-            receiptUrl.isNotEmpty
-                ? InkWell(
-                    onTap: () {
-                      showDialog(
-                        context: context,
-                        builder: (ctx) => Dialog(
-                          backgroundColor: Colors.black,
-                          insetPadding: EdgeInsets.zero,
-                          child: Stack(
-                            children: [
-                              Center(
-                                child: InteractiveViewer(
-                                  minScale: 0.5,
-                                  maxScale: 4.0,
-                                  child: receiptBytes != null
-                                      ? Image.memory(receiptBytes, fit: BoxFit.contain)
-                                      : Image.network(
-                                          receiptUrl,
-                                          fit: BoxFit.contain,
-                                          errorBuilder: (context, error, stackTrace) {
-                                            debugPrint('Receipt load failed for $receiptUrl: $error');
-                                            return const Center(
-                                              child: Text('Failed to load receipt image', style: TextStyle(color: Colors.white, fontSize: 13)),
-                                            );
-                                          },
-                                        ),
-                                ),
-                              ),
-                              Positioned(
-                                top: 40,
-                                right: 20,
-                                child: IconButton(
-                                  icon: const Icon(Icons.close, color: Colors.white, size: 28),
-                                  onPressed: () => Navigator.pop(ctx),
-                                ),
-                              ),
-                            ],
+            if (isRejectedOrDeclined)
+              _buildDetailRow(
+                'Reason:',
+                reasonText.isNotEmpty ? reasonText : 'No reason provided',
+                valueColor: const Color(0xFFEF4444),
+              ),
+            _buildDetailRow(actorLabel, actorValue),
+            _buildDetailRow('Payment Method:', paymentMethod),
+            _buildDetailRow('Category:', category),
+            _buildDetailRow('Ledger:', ledger),
+            _buildDetailRow('Note:', note.isNotEmpty ? note : '—'),
+
+            const SizedBox(height: 20),
+
+            // Attachment Header + Generate Receipt Link
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'Attachment',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF0F172A),
+                  ),
+                ),
+                InkWell(
+                  borderRadius: BorderRadius.circular(6),
+                  onTap: () {
+                    final cleanReceiptNo = voucherId.startsWith('#')
+                        ? voucherId.substring(1)
+                        : voucherId;
+                    showReceiptModal(
+                      context,
+                      receiptNo: cleanReceiptNo,
+                      date: parsedDate,
+                      type: receiptType,
+                      categoryOrRecipient: isHandover
+                          ? (isInflow ? senderName : recipientName)
+                          : category,
+                      wallet: ledger,
+                      method: paymentMethod,
+                      note: note.isNotEmpty ? note : receiptType,
+                      amount: amount,
+                      fee: fee,
+                      companyName: _cleanText(tx['companyName']).isNotEmpty
+                          ? _cleanText(tx['companyName'])
+                          : (_cleanText(tx['concernName']).isNotEmpty
+                              ? _cleanText(tx['concernName'])
+                              : null),
+                    );
+                  },
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.receipt_long_rounded,
+                          size: 16,
+                          color: Color(0xFF2563EB),
+                        ),
+                        SizedBox(width: 4),
+                        Text(
+                          'Generate Receipt',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF2563EB),
+                            decoration: TextDecoration.underline,
+                            decorationColor: Color(0xFF2563EB),
                           ),
                         ),
-                      );
-                    },
-                    borderRadius: BorderRadius.circular(12),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: Container(
-                        height: 160,
-                        width: double.infinity,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFFF1F5F9),
-                        ),
-                        child: receiptBytes != null
-                            ? Image.memory(receiptBytes, fit: BoxFit.cover)
-                            : Image.network(
-                                receiptUrl,
-                                fit: BoxFit.cover,
-                                errorBuilder: (context, error, stackTrace) {
-                                  debugPrint('Receipt load failed for $receiptUrl: $error');
-                                  return const Center(
-                                    child: Text('Failed to load receipt image', style: TextStyle(color: Color(0xFF64748B), fontSize: 12)),
-                                  );
-                                },
-                              ),
-                      ),
-                    ),
-                  )
-                : Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF8FAFC),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                    ),
-                    child: const Center(
-                      child: Text(
-                        'No receipt or cash memo attached',
-                        style: TextStyle(color: Color(0xFF64748B), fontSize: 13),
-                      ),
+                      ],
                     ),
                   ),
-            const SizedBox(height: 24),
-            if (isPendingApproval) ...[
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+
+            // Attachment Preview Container
+            GestureDetector(
+              onTap: hasAttachment
+                  ? () => _showFullScreenReceipt(
+                        context,
+                        bytes: receiptBytes,
+                        imageUrl: resolvedReceiptUrl,
+                      )
+                  : null,
+              child: Container(
+                width: double.infinity,
+                height: 200,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0xFFCBD5E1)),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: hasAttachment
+                    ? Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          receiptBytes != null
+                              ? Image.memory(receiptBytes, fit: BoxFit.contain)
+                              : Image.network(
+                                  resolvedReceiptUrl,
+                                  fit: BoxFit.contain,
+                                  errorBuilder: (_, __, ___) => const Center(
+                                    child: Text(
+                                      'Unable to load attachment preview',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: Color(0xFF64748B),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                          Positioned(
+                            right: 10,
+                            bottom: 10,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.65),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.zoom_in_rounded,
+                                    size: 14,
+                                    color: Colors.white,
+                                  ),
+                                  SizedBox(width: 4),
+                                  Text(
+                                    'Tap to zoom',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : const Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.receipt_outlined,
+                            size: 32,
+                            color: Color(0xFF94A3B8),
+                          ),
+                          SizedBox(height: 8),
+                          Text(
+                            'No attachment provided',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: Color(0xFF64748B),
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+              ),
+            ),
+
+            // Pending Action Buttons (Decline / Accept or Approve)
+            if (widget.isPending) ...[
+              const SizedBox(height: 20),
               if (_isActionInProgress)
                 const Center(
                   child: Padding(
@@ -408,12 +671,21 @@ class _TransactionDetailSheetState extends State<TransactionDetailSheet> {
                         style: OutlinedButton.styleFrom(
                           foregroundColor: const Color(0xFFEF4444),
                           side: const BorderSide(color: Color(0xFFEF4444)),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
                           padding: const EdgeInsets.symmetric(vertical: 14),
                         ),
-                        onPressed: () => _handleReject(context),
+                        onPressed: () =>
+                            _handleReject(context, isHandover: isHandover),
                         icon: const Icon(Icons.close_rounded, size: 18),
-                        label: const Text('Decline', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                        label: const Text(
+                          'Decline',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                          ),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -422,19 +694,27 @@ class _TransactionDetailSheetState extends State<TransactionDetailSheet> {
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFF10B981),
                           foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
                           padding: const EdgeInsets.symmetric(vertical: 14),
                           elevation: 0,
                         ),
                         onPressed: () => _handleApprove(context),
                         icon: const Icon(Icons.check_rounded, size: 18),
-                        label: const Text('Approve', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                        label: Text(
+                          isHandover ? 'Accept' : 'Approve',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                          ),
+                        ),
                       ),
                     ),
                   ],
                 ),
-              const SizedBox(height: 12),
             ],
+            const SizedBox(height: 8),
           ],
         ),
       ),
@@ -444,15 +724,19 @@ class _TransactionDetailSheetState extends State<TransactionDetailSheet> {
   Widget _buildDetailRow(String label, String value, {Color? valueColor}) {
     if (value.isEmpty) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 130,
+            width: 135,
             child: Text(
               label,
-              style: const TextStyle(fontSize: 13, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
+              style: const TextStyle(
+                fontSize: 13,
+                color: Color(0xFF64748B),
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
           Expanded(
@@ -461,7 +745,7 @@ class _TransactionDetailSheetState extends State<TransactionDetailSheet> {
               style: TextStyle(
                 fontSize: 13,
                 color: valueColor ?? const Color(0xFF0F172A),
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ),
@@ -470,4 +754,3 @@ class _TransactionDetailSheetState extends State<TransactionDetailSheet> {
     );
   }
 }
-
