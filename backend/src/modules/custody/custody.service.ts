@@ -1080,6 +1080,32 @@ export class CustodyService {
       orderBy: { requestedAt: 'desc' },
     });
 
+    // 1b. Outgoing transfers sent BY this custodian that are confirmed (accepted) or declined
+    const outgoingResolved = await this.prisma.custodyTransfer.findMany({
+      where: {
+        fromCustodianId: custodianId,
+        status: { in: ['confirmed', 'ACCEPTED', 'accepted', 'declined'] },
+      },
+      include: {
+        fromCustodian: {
+          select: {
+            id: true,
+            name: true,
+            linkedUser: { select: { id: true, name: true, role: true } },
+          },
+        },
+        toCustodian: {
+          select: {
+            id: true,
+            name: true,
+            linkedUser: { select: { id: true, name: true, role: true } },
+          },
+        },
+      },
+      orderBy: { requestedAt: 'desc' },
+      take: 20,
+    });
+
     // 2. Recent movements for this custodian (last 50)
     const recentMovements = await this.prisma.moneyMovement.findMany({
       where: {
@@ -1133,9 +1159,55 @@ export class CustodyService {
       };
     });
 
+    // Map outgoing resolved transfers to notification/activity items
+    const enrichedOutgoingResolved = outgoingResolved.map((t) => {
+      const meta =
+        this.transferMetadata.get(t.id) ||
+        this.transferMetadata.get(t.idempotencyKey) ||
+        (t.metadata as any) ||
+        {};
+      const receiptNo = meta.voucherNumber || `HND-${t.id.substring(0, 8).toUpperCase()}`;
+      const noteStr = t.notes || meta.note || meta.notes || '';
+      const receiptUrlStr = meta.receiptUrl || meta.photoUrl || '';
+      const channelVal = meta.paymentMethod || meta.channel || 'Physical Cash';
+      const isAccepted = t.status === 'confirmed' || t.status === 'ACCEPTED' || t.status === 'accepted';
+      const recipientName = t.toCustodian?.linkedUser?.name || t.toCustodian?.name || meta.recipientName || 'Recipient';
+      const senderName = t.fromCustodian?.linkedUser?.name || t.fromCustodian?.name || meta.senderName || 'Sender';
+      const timestamp = t.confirmedAt || t.requestedAt || new Date();
+
+      return {
+        id: 'handover_outcome_' + t.id + '_' + (isAccepted ? 'ACCEPTED' : 'DECLINED'),
+        type: isAccepted ? 'HANDOVER_ACCEPTED' : 'HANDOVER_DECLINED',
+        status: isAccepted ? 'accepted' : 'declined',
+        title: isAccepted ? 'Handover Accepted' : 'Handover Declined',
+        amount: Number(t.amount || 0),
+        fee: Number(t.fee || meta.fee || 0),
+        voucherNumber: receiptNo,
+        receiptNo: receiptNo,
+        channel: channelVal,
+        paymentMethod: channelVal,
+        note: noteStr,
+        notes: noteStr,
+        receiptUrl: receiptUrlStr,
+        photoUrl: receiptUrlStr,
+        senderName,
+        recipientName,
+        receiverName: recipientName,
+        actorName: recipientName,
+        declinedBy: meta.declinedBy || recipientName,
+        rejectionReason: meta.rejectionReason || meta.reason || '',
+        createdAt: timestamp.toISOString(),
+        updatedAt: timestamp.toISOString(),
+        confirmedAt: t.confirmedAt ? t.confirmedAt.toISOString() : null,
+        isSender: true,
+        isIncoming: false,
+        direction: 'out',
+      };
+    });
+
     return {
       pendingTransfers: enrichedPendingTransfers,
-      recentMovements,
+      recentMovements: [...enrichedOutgoingResolved, ...recentMovements],
     };
   }
 

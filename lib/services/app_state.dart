@@ -106,7 +106,13 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     int count = 0;
     for (final item in _employeeTransactions) {
       final status = (item['approvalStatus'] ?? '').toString().toLowerCase();
-      if (status == 'approved' || status == 'rejected') {
+      final type = (item['type'] ?? '').toString().toUpperCase();
+      final itemStatus = (item['status'] ?? '').toString().toLowerCase();
+      
+      final isApprovalAlert = (status == 'approved' || status == 'rejected');
+      final isHandoverOutcome = (type == 'HANDOVER_ACCEPTED' || type == 'HANDOVER_DECLINED' || itemStatus == 'accepted' || itemStatus == 'declined');
+
+      if (isApprovalAlert || isHandoverOutcome) {
         final id = item['id']?.toString() ?? '';
         if (id.isNotEmpty && !_seenAlertIds.contains(id)) {
           // Also check timestamp if _lastSeenAlertAt exists
@@ -130,7 +136,13 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     _lastSeenAlertAt = DateTime.now().toUtc().add(const Duration(seconds: 5)).toIso8601String();
     for (final item in _employeeTransactions) {
       final status = (item['approvalStatus'] ?? '').toString().toLowerCase();
-      if (status == 'approved' || status == 'rejected') {
+      final type = (item['type'] ?? '').toString().toUpperCase();
+      final itemStatus = (item['status'] ?? '').toString().toLowerCase();
+
+      final isApprovalAlert = (status == 'approved' || status == 'rejected');
+      final isHandoverOutcome = (type == 'HANDOVER_ACCEPTED' || type == 'HANDOVER_DECLINED' || itemStatus == 'accepted' || itemStatus == 'declined');
+
+      if (isApprovalAlert || isHandoverOutcome) {
         final id = item['id']?.toString() ?? '';
         if (id.isNotEmpty && _seenAlertIds.add(id)) {
           changed = true;

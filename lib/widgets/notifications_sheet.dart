@@ -798,53 +798,85 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
                           final time = _timeAgo(item['createdAt']);
                           final voucher = item['voucherNumber'] ?? item['metadata']?['voucherNumber'] ?? '';
 
-                          if (isDeclined) {
-                            final declinedBy = item['declinedBy'] ?? 'Recipient';
+                          if (status == 'declined' || item['type']?.toString().toUpperCase() == 'HANDOVER_DECLINED') {
+                            final declinedBy = item['declinedBy'] ?? item['recipientName'] ?? 'Recipient';
                             final voucher = item['voucherNumber'] ?? 'HND-TRANSFER';
+                            final amt = _formatAmount(item['amount']);
+                            final time = _timeAgo(item['createdAt']);
+                            final channel = item['channel'] ?? item['paymentMethod'] ?? 'Physical Cash';
+                            final receiptUrl = item['receiptUrl'] ?? item['photoUrl'] ?? '';
 
-                            return Container(
-                              margin: const EdgeInsets.only(bottom: 10),
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFEF2F2),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: const Color(0xFFFECACA)),
-                              ),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.all(8),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFFEE2E2),
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: const Icon(Icons.close_rounded, color: Color(0xFFEF4444), size: 18),
+                            return InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () {
+                                showModalBottomSheet(
+                                  context: context,
+                                  isScrollControlled: true,
+                                  backgroundColor: Colors.transparent,
+                                  builder: (_) => TransactionDetailSheet(
+                                    transaction: item,
+                                    isPending: false,
                                   ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          'Handover Declined: ৳ $amt',
-                                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF991B1B)),
-                                        ),
-                                        Text(
-                                          'Declined by $declinedBy • $time • $voucher',
-                                          style: const TextStyle(fontSize: 11, color: Color(0xFFB91C1C)),
-                                        ),
-                                      ],
+                                );
+                              },
+                              child: Container(
+                                margin: const EdgeInsets.only(bottom: 10),
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFEF2F2),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: const Color(0xFFFECACA)),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(8),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFFEE2E2),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: const Icon(Icons.close_rounded, color: Color(0xFFEF4444), size: 18),
                                     ),
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFEF4444),
-                                      borderRadius: BorderRadius.circular(6),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'Handover Declined: ৳ $amt',
+                                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF991B1B)),
+                                          ),
+                                          Text(
+                                            'Declined by $declinedBy • $channel • $time • $voucher',
+                                            style: const TextStyle(fontSize: 11, color: Color(0xFFB91C1C)),
+                                          ),
+                                          if (receiptUrl.isNotEmpty) ...[
+                                            const SizedBox(height: 4),
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFFFEE2E2),
+                                                borderRadius: BorderRadius.circular(4),
+                                              ),
+                                              child: const Text(
+                                                'Receipt Attached',
+                                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF991B1B)),
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
                                     ),
-                                    child: const Text('Declined', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
-                                  ),
-                                ],
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFEF4444),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: const Text('Declined', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                                    ),
+                                  ],
+                                ),
                               ),
                             );
                           }
