@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../services/app_state.dart';
-
+import '../utils/show_receipt_modal.dart';
 
 class TransactionDetailSheet extends StatefulWidget {
   final Map<String, dynamic> transaction;
@@ -35,7 +35,6 @@ class _TransactionDetailSheetState extends State<TransactionDetailSheet> {
         trimmed.startsWith('https://')) {
       return trimmed;
     }
-    // Extract scheme + host + port (e.g., http://localhost:3000)
     final base = (runtimeBaseUrl != null && runtimeBaseUrl.trim().isNotEmpty)
         ? runtimeBaseUrl.trim()
         : AppState.defaultApiUrl;
@@ -59,6 +58,7 @@ class _TransactionDetailSheetState extends State<TransactionDetailSheet> {
     }
     return null;
   }
+
 
   Future<void> _handleReject(BuildContext context) async {
     final reasonController = TextEditingController();
@@ -195,77 +195,7 @@ class _TransactionDetailSheetState extends State<TransactionDetailSheet> {
   Widget build(BuildContext context) {
     final transaction = widget.transaction;
     final amount = double.tryParse((transaction['amount'] ?? 0).toString()) ?? 0.0;
-    final direction = (transaction['direction'] ?? '').toString().toLowerCase();
-    final isInflow = direction == 'in' || direction == 'inflow';
-    final title = transaction['title']?.toString() ??
-        transaction['segmentName']?.toString() ??
-        transaction['segment']?['name']?.toString() ??
-        transaction['category']?['name']?.toString() ??
-        transaction['ledgerName']?.toString() ??
-        'Transaction';
-    final concern = transaction['companyName']?.toString() ??
-        transaction['concernName']?.toString() ??
-        transaction['concern']?.toString() ??
-        transaction['ledger']?['company']?['name']?.toString() ??
-        '';
-    final ledger = transaction['ledgerName']?.toString() ??
-        transaction['ledger']?['name']?.toString() ??
-        'General';
-    final segment = transaction['segmentName']?.toString() ??
-        transaction['segment']?['name']?.toString() ??
-        transaction['category']?['name']?.toString() ??
-        'General';
-    final member = transaction['userName']?.toString() ??
-        transaction['actorName']?.toString() ??
-        transaction['collector']?['name']?.toString() ??
-        transaction['collector']?['handle']?.toString() ??
-        transaction['collectorHandle']?.toString() ??
-        'Staff';
-    final paymentMethod = transaction['paymentMethod']?.toString() ??
-        transaction['walletName']?.toString() ??
-        transaction['wallet']?['name']?.toString() ??
-        transaction['channel']?.toString() ??
-        'Cash';
-    final rawDate = transaction['createdAt']?.toString() ??
-        transaction['occurredAt']?.toString() ??
-        transaction['date']?.toString() ??
-        '';
-    final parsedDate = DateTime.tryParse(rawDate);
-    final dateTime = parsedDate != null
-        ? DateFormat('MMM d, yyyy • h:mm a').format(parsedDate.toLocal())
-        : rawDate;
-    final note = transaction['notes']?.toString() ??
-        transaction['note']?.toString() ??
-        transaction['description']?.toString() ??
-        transaction['metadata']?['notes']?.toString() ??
-        '';
-    final receiptNo = (transaction['receiptNo'] ??
-            transaction['voucherNumber'] ??
-            transaction['metadata']?['voucherNumber'] ??
-            '')
-        .toString()
-        .trim();
-
-    final status = (transaction['approvalStatus'] ??
-            (widget.isPending ? 'pending' : 'approved'))
-        .toString()
-        .toLowerCase();
-    final isPendingApproval = widget.isPending || status == 'pending';
-    String? activeBaseUrl;
-    try {
-      activeBaseUrl = context.read<AppState>().apiBaseUrl;
-    } catch (_) {
-      activeBaseUrl = AppState.activeInstance?.apiBaseUrl;
-    }
-
-    final rawReceiptUrl = transaction['receiptUrl']?.toString() ??
-        transaction['photoUrl']?.toString() ??
-        transaction['metadata']?['receiptUrl']?.toString() ??
-        transaction['metadata']?['photoUrl']?.toString() ??
-        '';
-    final receiptUrl = _resolveReceiptUrl(rawReceiptUrl, runtimeBaseUrl: activeBaseUrl);
-
-    final receiptBytes = _parseReceiptBytes(receiptUrl);
+    final fee = double.tryParse((transaction['fee'] ?? 0).toString()) ?? 0.0;
 
     return Container(
       padding: EdgeInsets.only(
@@ -511,6 +441,35 @@ class _TransactionDetailSheetState extends State<TransactionDetailSheet> {
     );
   }
 
+  Widget _buildDetailRow(String label, String value, {Color? valueColor}) {
+    if (value.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 130,
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 13, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: TextStyle(
+                fontSize: 13,
+                color: valueColor ?? const Color(0xFF0F172A),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
   Widget _buildDetailRow(IconData icon, String label, String value) {
     if (value.isEmpty) return const SizedBox.shrink();
     return Padding(
