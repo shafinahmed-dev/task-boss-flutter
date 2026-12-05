@@ -60,7 +60,8 @@ class _TransactionDetailSheetState extends State<TransactionDetailSheet> {
   }
 
   DateTime _parseDateTime(Map<String, dynamic> tx) {
-    final raw = tx['updatedAt'] ??
+    final raw = tx['approvedAt'] ??
+        tx['updatedAt'] ??
         tx['respondedAt'] ??
         tx['createdAt'] ??
         tx['timestamp'] ??
@@ -78,6 +79,17 @@ class _TransactionDetailSheetState extends State<TransactionDetailSheet> {
     final str = val.toString().trim();
     if (str.isEmpty || str.toLowerCase() == 'null') return '';
     return str;
+  }
+
+  String _firstValid(List<dynamic> candidates, {List<String> ignore = const []}) {
+    final lowerIgnore = ignore.map((e) => e.toLowerCase()).toSet();
+    for (final c in candidates) {
+      final s = _cleanText(c);
+      if (s.isNotEmpty && !lowerIgnore.contains(s.toLowerCase())) {
+        return s;
+      }
+    }
+    return '';
   }
 
   void _showFullScreenReceipt(
@@ -206,20 +218,19 @@ class _TransactionDetailSheetState extends State<TransactionDetailSheet> {
               txId,
               enteredReason.isNotEmpty ? enteredReason : 'Declined by manager',
             );
-            if (context.mounted) {
-              Navigator.pop(context);
-              if (ok) {
-                messenger.showSnackBar(
-                  const SnackBar(
-                    content: Text('Transaction declined'),
-                    backgroundColor: Color(0xFFEF4444),
-                  ),
-                );
-              } else {
-                messenger.showSnackBar(
-                  const SnackBar(content: Text('Failed to decline transaction')),
-                );
-              }
+            if (!mounted) return;
+            Navigator.of(this.context).pop();
+            if (ok) {
+              messenger.showSnackBar(
+                const SnackBar(
+                  content: Text('Transaction declined'),
+                  backgroundColor: Color(0xFFEF4444),
+                ),
+              );
+            } else {
+              messenger.showSnackBar(
+                const SnackBar(content: Text('Failed to decline transaction')),
+              );
             }
           }
         }
@@ -240,20 +251,19 @@ class _TransactionDetailSheetState extends State<TransactionDetailSheet> {
           final app = context.read<AppState>();
           final messenger = ScaffoldMessenger.of(context);
           final ok = await app.approveMovement(txId);
-          if (context.mounted) {
-            Navigator.pop(context);
-            if (ok) {
-              messenger.showSnackBar(
-                const SnackBar(
-                  content: Text('Transaction approved successfully'),
-                  backgroundColor: Color(0xFF10B981),
-                ),
-              );
-            } else {
-              messenger.showSnackBar(
-                const SnackBar(content: Text('Failed to approve transaction')),
-              );
-            }
+          if (!mounted) return;
+          Navigator.of(this.context).pop();
+          if (ok) {
+            messenger.showSnackBar(
+              const SnackBar(
+                content: Text('Transaction approved successfully'),
+                backgroundColor: Color(0xFF10B981),
+              ),
+            );
+          } else {
+            messenger.showSnackBar(
+              const SnackBar(content: Text('Failed to approve transaction')),
+            );
           }
         }
       }
@@ -265,16 +275,22 @@ class _TransactionDetailSheetState extends State<TransactionDetailSheet> {
   @override
   Widget build(BuildContext context) {
     final tx = widget.transaction;
+    final meta = tx['metadata'] is Map ? tx['metadata'] as Map : const {};
+    final appUser = context.watch<AppState>().currentUser;
+    final loggedInUserName = _cleanText(appUser?.name);
+
     final amount = double.tryParse((tx['amount'] ?? 0).toString()) ?? 0.0;
     final fee = double.tryParse((tx['fee'] ?? 0).toString()) ?? 0.0;
 
     final rawType = _cleanText(tx['type']).toUpperCase();
     final rawTitle = _cleanText(tx['title']);
-    final rawVoucher = _cleanText(tx['voucherNumber']).isNotEmpty
-        ? _cleanText(tx['voucherNumber'])
-        : (_cleanText(tx['receiptNo']).isNotEmpty
-            ? _cleanText(tx['receiptNo'])
-            : _cleanText(tx['referenceCode']));
+    final rawVoucher = _firstValid([
+      tx['voucherNumber'],
+      tx['receiptNo'],
+      tx['referenceCode'],
+      meta['voucherNumber'],
+      meta['receiptNo'],
+    ]);
 
     final bool isHandover = rawType.contains('HANDOVER') ||
         rawType == 'CUSTODY_TRANSFER' ||
@@ -288,18 +304,31 @@ class _TransactionDetailSheetState extends State<TransactionDetailSheet> {
     final parsedDate = _parseDateTime(tx);
     final formattedDate = DateFormat('MMM d, yyyy • h:mm a').format(parsedDate);
 
-    // Status resolution
+    // Rejection / Decline Reason
+    final reasonText = _firstValid([
+      tx['declineReason'],
+      tx['rejectionReason'],
+      tx['reason'],
+      meta['declineReason'],
+      meta['rejectionReason'],
+      meta['reason'],
+    ]);
+
+    // Status resolution (checks approvalStatus as well as status, type, and reason)
     final rawStatus = _cleanText(tx['status']).toUpperCase();
+    final rawApprovalStatus = _cleanText(tx['approvalStatus']).toUpperCase();
     String statusLabel;
     Color statusColor;
     bool isRejectedOrDeclined = false;
 
-    if (widget.isPending || rawStatus == 'PENDING') {
+    if (widget.isPending || rawStatus == 'PENDING' || rawApprovalStatus == 'PENDING') {
       statusLabel = 'Pending';
       statusColor = const Color(0xFFD97706);
-    } else if (rawStatus == 'REJECTED' ||
+    } else if (rawApprovalStatus == 'REJECTED' ||
+        rawStatus == 'REJECTED' ||
         rawType == 'MOVEMENT_REJECTED' ||
-        rawTitle.toLowerCase().contains('rejected')) {
+        rawTitle.toLowerCase().contains('rejected') ||
+        (!isHandover && reasonText.isNotEmpty && rawApprovalStatus != 'APPROVED')) {
       statusLabel = 'Rejected';
       statusColor = const Color(0xFFEF4444);
       isRejectedOrDeclined = true;
@@ -321,74 +350,117 @@ class _TransactionDetailSheetState extends State<TransactionDetailSheet> {
       statusColor = const Color(0xFF10B981);
     }
 
-    // Rejection / Decline Reason (only shown when rejected/declined)
-    final reasonText = _cleanText(tx['declineReason']).isNotEmpty
-        ? _cleanText(tx['declineReason'])
-        : (_cleanText(tx['rejectionReason']).isNotEmpty
-            ? _cleanText(tx['rejectionReason'])
-            : _cleanText(tx['reason']));
+    // Actor resolution (never 'Recipient' or 'Account User')
+    const invalidNames = ['recipient', 'sender', 'staff', 'account user', 'system', 'user'];
+    final collectorMap = tx['collector'] is Map ? tx['collector'] as Map : const {};
+    final userMap = tx['user'] is Map ? tx['user'] as Map : const {};
+    final fromCustodianMap = tx['fromCustodian'] is Map ? tx['fromCustodian'] as Map : const {};
+    final toCustodianMap = tx['toCustodian'] is Map ? tx['toCustodian'] as Map : const {};
 
-    // Actor resolution (From Sender to Recipient for handovers; Account Name for transactions)
-    String senderName = _cleanText(tx['senderName']).isNotEmpty
-        ? _cleanText(tx['senderName'])
-        : (_cleanText(tx['fromUserName']).isNotEmpty
-            ? _cleanText(tx['fromUserName'])
-            : _cleanText(tx['fromCustodianName']));
-    String recipientName = _cleanText(tx['recipientName']).isNotEmpty
-        ? _cleanText(tx['recipientName'])
-        : (_cleanText(tx['toUserName']).isNotEmpty
-            ? _cleanText(tx['toUserName'])
-            : _cleanText(tx['toCustodianName']));
-    final submitterName = _cleanText(tx['userName']).isNotEmpty
-        ? _cleanText(tx['userName'])
-        : (_cleanText(tx['submittedBy']).isNotEmpty
-            ? _cleanText(tx['submittedBy'])
-            : (_cleanText(tx['actorName']).isNotEmpty
-                ? _cleanText(tx['actorName'])
-                : 'Account User'));
+    String senderName = _firstValid([
+      tx['senderName'],
+      tx['fromUserName'],
+      tx['fromCustodianName'],
+      fromCustodianMap['linkedUser'] is Map ? fromCustodianMap['linkedUser']['name'] : null,
+      fromCustodianMap['name'],
+      meta['senderName'],
+    ], ignore: invalidNames);
 
-    if (senderName.isEmpty && submitterName.toLowerCase() != 'staff') {
-      senderName = submitterName;
-    }
-    if (recipientName.isEmpty) {
-      recipientName = _cleanText(tx['declinedBy']).isNotEmpty
-          ? _cleanText(tx['declinedBy'])
-          : (_cleanText(tx['acceptedBy']).isNotEmpty
-              ? _cleanText(tx['acceptedBy'])
-              : 'Recipient');
+    String recipientName = _firstValid([
+      tx['recipientName'],
+      tx['toUserName'],
+      tx['toCustodianName'],
+      toCustodianMap['linkedUser'] is Map ? toCustodianMap['linkedUser']['name'] : null,
+      toCustodianMap['name'],
+      tx['declinedBy'],
+      tx['acceptedBy'],
+      meta['recipientName'],
+      meta['receiverName'],
+    ], ignore: invalidNames);
+
+    final submitterName = _firstValid([
+      collectorMap['name'],
+      userMap['name'],
+      tx['userName'],
+      tx['submittedBy'],
+      tx['submittedByName'],
+      tx['createdByName'],
+      tx['actorName'],
+      tx['memberName'],
+      loggedInUserName,
+    ], ignore: invalidNames);
+
+    if (isHandover) {
+      if (senderName.isEmpty &&
+          loggedInUserName.isNotEmpty &&
+          recipientName.toLowerCase() != loggedInUserName.toLowerCase()) {
+        senderName = loggedInUserName;
+      }
+      if (recipientName.isEmpty &&
+          loggedInUserName.isNotEmpty &&
+          senderName.toLowerCase() != loggedInUserName.toLowerCase()) {
+        recipientName = loggedInUserName;
+      }
     }
 
     final actorLabel = isHandover ? 'Handover By:' : 'Transaction By:';
     final actorValue = isHandover
-        ? 'From ${senderName.isNotEmpty ? senderName : 'Sender'} to $recipientName'
-        : submitterName;
+        ? 'From ${senderName.isNotEmpty ? senderName : loggedInUserName} to ${recipientName.isNotEmpty ? recipientName : loggedInUserName}'
+        : (submitterName.isNotEmpty ? submitterName : loggedInUserName);
 
-    final paymentMethod = _cleanText(tx['paymentMethod']).isNotEmpty
-        ? _cleanText(tx['paymentMethod'])
-        : (_cleanText(tx['channel']).isNotEmpty
-            ? _cleanText(tx['channel'])
-            : 'Physical Cash');
+    final paymentMethod = _firstValid([
+      tx['paymentMethod'],
+      tx['channel'],
+      meta['paymentMethod'],
+      meta['channel'],
+    ], ignore: const []) .isNotEmpty
+        ? _firstValid([
+            tx['paymentMethod'],
+            tx['channel'],
+            meta['paymentMethod'],
+            meta['channel'],
+          ])
+        : 'Physical Cash';
 
-    final category = _cleanText(tx['segmentName']).isNotEmpty
-        ? _cleanText(tx['segmentName'])
-        : (_cleanText(tx['categoryName']).isNotEmpty
-            ? _cleanText(tx['categoryName'])
-            : (isHandover ? 'Custody Transfer' : 'General'));
+    final segmentMap = tx['segment'] is Map ? tx['segment'] as Map : const {};
+    final categoryMap = tx['category'] is Map ? tx['category'] as Map : const {};
+    final category = _firstValid([
+      segmentMap['name'],
+      categoryMap['name'],
+      tx['segmentName'],
+      tx['categoryName'],
+    ]);
 
-    final ledger = _cleanText(tx['ledgerName']).isNotEmpty
-        ? _cleanText(tx['ledgerName'])
-        : (_cleanText(tx['walletName']).isNotEmpty
-            ? _cleanText(tx['walletName'])
-            : 'Main Wallet');
+    // Project / Concern Ledger ONLY (never 'Main Wallet')
+    final ledgerMap = tx['ledger'] is Map ? tx['ledger'] as Map : const {};
+    final concernMap = tx['concern'] is Map ? tx['concern'] as Map : const {};
+    final ledger = _firstValid([
+      ledgerMap['name'],
+      tx['ledgerName'],
+      concernMap['name'],
+      tx['concernName'],
+      tx['projectName'],
+    ], ignore: const ['main wallet']);
 
-    final note = _cleanText(tx['note']).isNotEmpty
-        ? _cleanText(tx['note'])
-        : _cleanText(tx['description']);
+    final walletName = _firstValid([
+      tx['walletName'],
+      tx['wallet'] is Map ? tx['wallet']['name'] : null,
+      paymentMethod,
+    ]);
+
+    final note = _firstValid([
+      tx['note'],
+      tx['description'],
+      meta['note'],
+    ]);
 
     // Receipt Attachment resolution
-    final rawReceipt = _cleanText(tx['receiptUrl']).isNotEmpty
-        ? _cleanText(tx['receiptUrl'])
-        : _cleanText(tx['photoUrl']);
+    final rawReceipt = _firstValid([
+      tx['receiptUrl'],
+      tx['photoUrl'],
+      meta['receiptUrl'],
+      meta['photoUrl'],
+    ]);
     final resolvedReceiptUrl = _resolveReceiptUrl(rawReceipt);
     final receiptBytes = _parseReceiptBytes(resolvedReceiptUrl);
     final hasAttachment = receiptBytes != null || resolvedReceiptUrl.isNotEmpty;
@@ -486,8 +558,8 @@ class _TransactionDetailSheetState extends State<TransactionDetailSheet> {
               ),
             _buildDetailRow(actorLabel, actorValue),
             _buildDetailRow('Payment Method:', paymentMethod),
-            _buildDetailRow('Category:', category),
-            _buildDetailRow('Ledger:', ledger),
+            if (category.isNotEmpty) _buildDetailRow('Category:', category),
+            if (ledger.isNotEmpty) _buildDetailRow('Ledger:', ledger),
             _buildDetailRow('Note:', note.isNotEmpty ? note : '—'),
 
             const SizedBox(height: 20),
@@ -517,17 +589,23 @@ class _TransactionDetailSheetState extends State<TransactionDetailSheet> {
                       type: receiptType,
                       categoryOrRecipient: isHandover
                           ? (isInflow ? senderName : recipientName)
-                          : category,
-                      wallet: ledger,
+                          : (category.isNotEmpty ? category : receiptType),
+                      wallet: walletName,
                       method: paymentMethod,
                       note: note.isNotEmpty ? note : receiptType,
                       amount: amount,
                       fee: fee,
-                      companyName: _cleanText(tx['companyName']).isNotEmpty
-                          ? _cleanText(tx['companyName'])
-                          : (_cleanText(tx['concernName']).isNotEmpty
-                              ? _cleanText(tx['concernName'])
-                              : null),
+                      companyName: _firstValid([
+                        tx['companyName'],
+                        concernMap['name'],
+                        tx['concernName'],
+                      ]).isNotEmpty
+                          ? _firstValid([
+                              tx['companyName'],
+                              concernMap['name'],
+                              tx['concernName'],
+                            ])
+                          : null,
                     );
                   },
                   child: const Padding(

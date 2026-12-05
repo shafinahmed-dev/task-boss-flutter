@@ -423,7 +423,7 @@ export class CustodyService {
               channel: channelVal,
               recipientName: receiverUser?.name || 'Staff',
               recipientUserId: receiverUser?.id || null,
-              senderName: senderUser?.name || 'Sender',
+              senderName: senderUser?.name || '',
               senderUserId: senderUser?.id || null,
             },
             occurredAt: new Date(),
@@ -452,7 +452,7 @@ export class CustodyService {
               channel: channelVal,
               senderName: senderUser?.name || 'Sender',
               senderUserId: senderUser?.id || null,
-              recipientName: receiverUser?.name || reqUser?.name || 'Recipient',
+              recipientName: receiverUser?.name || reqUser?.name || '',
               recipientUserId: receiverUser?.id || reqUser?.id || null,
             },
             occurredAt: new Date(),
@@ -1171,9 +1171,10 @@ export class CustodyService {
       const receiptUrlStr = meta.receiptUrl || meta.photoUrl || '';
       const channelVal = meta.paymentMethod || meta.channel || 'Physical Cash';
       const isAccepted = t.status === 'confirmed' || t.status === 'ACCEPTED' || t.status === 'accepted';
-      const recipientName = t.toCustodian?.linkedUser?.name || t.toCustodian?.name || meta.recipientName || 'Recipient';
+      const recipientName = t.toCustodian?.linkedUser?.name || t.toCustodian?.name || meta.recipientName || meta.receiverName || 'Recipient';
       const senderName = t.fromCustodian?.linkedUser?.name || t.fromCustodian?.name || meta.senderName || 'Sender';
       const timestamp = t.confirmedAt || t.requestedAt || new Date();
+      const declineReason = meta.declineReason || meta.rejectionReason || meta.reason || '';
 
       return {
         id: 'handover_outcome_' + t.id + '_' + (isAccepted ? 'ACCEPTED' : 'DECLINED'),
@@ -1195,7 +1196,8 @@ export class CustodyService {
         receiverName: recipientName,
         actorName: recipientName,
         declinedBy: meta.declinedBy || recipientName,
-        rejectionReason: meta.rejectionReason || meta.reason || '',
+        declineReason: declineReason,
+        rejectionReason: declineReason,
         createdAt: timestamp.toISOString(),
         updatedAt: timestamp.toISOString(),
         confirmedAt: t.confirmedAt ? t.confirmedAt.toISOString() : null,

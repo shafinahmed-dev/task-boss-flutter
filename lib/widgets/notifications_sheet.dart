@@ -846,6 +846,7 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
                         const SizedBox(height: 16),
                       ],
                       // Recent Activity Section
+                      // Recent Activity Section
                       if (combinedActivity.isNotEmpty) ...[
                         const Text(
                           'RECENT ACTIVITY',
@@ -853,22 +854,113 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
                         ),
                         const SizedBox(height: 8),
                         ...combinedActivity.map((item) {
-                          final status = item['status']?.toString();
-                          final isDeclined = status == 'declined';
-                          final isCancelled = status == 'cancelled';
+                          final meta = item['metadata'] is Map ? item['metadata'] as Map : const {};
+                          final loggedInName = context.read<AppState>().currentUser?.name.trim() ?? '';
                           final amt = _formatAmount(item['amount']);
-                          final time = _timeAgo(item['createdAt']);
-                          final voucher = item['voucherNumber'] ?? item['metadata']?['voucherNumber'] ?? '';
+                          final status = item['status']?.toString().toLowerCase() ?? '';
+                          final approvalStatus = item['approvalStatus']?.toString().toLowerCase() ?? '';
+                          final typeUpper = item['type']?.toString().toUpperCase() ?? '';
+                          final voucher = (item['voucherNumber'] ?? item['receiptNo'] ?? meta['voucherNumber'] ?? '').toString().trim();
 
-                          if (status == 'declined' || item['type']?.toString().toUpperCase() == 'HANDOVER_DECLINED') {
-                            final declinedBy = item['declinedBy'] ?? item['recipientName'] ?? 'Recipient';
-                            final voucher = item['voucherNumber'] ?? 'HND-TRANSFER';
-                            final amt = _formatAmount(item['amount']);
-                            final time = _timeAgo(item['createdAt']);
-                            final channel = item['channel'] ?? item['paymentMethod'] ?? 'Physical Cash';
-                            final receiptUrl = item['receiptUrl'] ?? item['photoUrl'] ?? '';
+                          final isHandover = typeUpper.contains('HANDOVER') ||
+                              typeUpper == 'CUSTODY_TRANSFER' ||
+                              voucher.toUpperCase().startsWith('HND-') ||
+                              status == 'declined' ||
+                              status == 'cancelled';
 
-                            return InkWell(
+                          final isApprovedOrAccepted = approvalStatus == 'approved' ||
+                              status == 'confirmed' ||
+                              status == 'accepted' ||
+                              typeUpper == 'HANDOVER_ACCEPTED';
+
+                          final isRejectedOrDeclined = approvalStatus == 'rejected' ||
+                              status == 'rejected' ||
+                              status == 'declined' ||
+                              status == 'cancelled' ||
+                              typeUpper == 'HANDOVER_DECLINED' ||
+                              typeUpper == 'MOVEMENT_REJECTED';
+
+                          final isOut = item['direction']?.toString().toLowerCase() == 'out' ||
+                              typeUpper == 'CASH_OUT' ||
+                              typeUpper == 'OUTFLOW';
+
+                          // Category & Ledger resolution
+                          final segName = item['segment'] is Map ? item['segment']['name']?.toString().trim() ?? '' : '';
+                          final catName = item['category'] is Map ? item['category']['name']?.toString().trim() ?? '' : '';
+                          final flatCat = (item['segmentName'] ?? item['categoryName'] ?? '').toString().trim();
+                          final categoryLabel = segName.isNotEmpty
+                              ? segName
+                              : (catName.isNotEmpty
+                                  ? catName
+                                  : (flatCat.isNotEmpty ? flatCat : (isOut ? 'Outflow' : 'Inflow')));
+
+                          final ledgerObjName = item['ledger'] is Map ? item['ledger']['name']?.toString().trim() ?? '' : '';
+                          final concernObjName = item['concern'] is Map ? item['concern']['name']?.toString().trim() ?? '' : '';
+                          final flatLedger = (item['ledgerName'] ?? item['concernName'] ?? '').toString().trim();
+                          final channel = (item['paymentMethod'] ?? item['channel'] ?? meta['channel'] ?? '').toString().trim();
+                          final ledgerLabel = ledgerObjName.isNotEmpty
+                              ? ledgerObjName
+                              : (concernObjName.isNotEmpty
+                                  ? concernObjName
+                                  : (flatLedger.isNotEmpty && flatLedger.toLowerCase() != 'main wallet'
+                                      ? flatLedger
+                                      : (channel.isNotEmpty ? channel : 'General')));
+
+                          // Counterparty name resolution for Handover
+                          const badNames = ['recipient', 'sender', 'staff', 'system', 'account user'];
+                          String cleanName(dynamic v) {
+                            final s = v?.toString().trim() ?? '';
+                            return (s.isEmpty || s.toLowerCase() == 'null' || badNames.contains(s.toLowerCase())) ? '' : s;
+                          }
+                          final sender = cleanName(item['senderName'] ?? meta['senderName']);
+                          final recipient = cleanName(item['recipientName'] ?? meta['recipientName'] ?? item['declinedBy'] ?? item['cancelledBy']);
+                          String counterparty = '';
+                          if (sender.isNotEmpty && sender.toLowerCase() != loggedInName.toLowerCase()) {
+                            counterparty = sender;
+                          } else if (recipient.isNotEmpty && recipient.toLowerCase() != loggedInName.toLowerCase()) {
+                            counterparty = recipient;
+                          } else {
+                            counterparty = sender.isNotEmpty ? sender : (recipient.isNotEmpty ? recipient : loggedInName);
+                          }
+
+                          final headingText = isHandover
+                              ? 'Handover: ৳ $amt'
+                              : '$categoryLabel: ${isOut ? '-' : '+'}৳ $amt';
+
+                          final subheadingText = isHandover
+                              ? 'By $counterparty'
+                              : ledgerLabel;
+
+                          Color iconBg;
+                          Color iconColor;
+                          IconData iconData;
+                          Color headingColor;
+
+                          if (isApprovedOrAccepted) {
+                            iconBg = const Color(0xFFDCFCE7);
+                            iconColor = const Color(0xFF16A34A);
+                            iconData = Icons.check_circle_outline_rounded;
+                            headingColor = const Color(0xFF15803D);
+                          } else if (isRejectedOrDeclined) {
+                            iconBg = const Color(0xFFFEE2E2);
+                            iconColor = const Color(0xFFDC2626);
+                            iconData = Icons.cancel_outlined;
+                            headingColor = const Color(0xFFB91C1C);
+                          } else if (isOut) {
+                            iconBg = const Color(0xFFFEE2E2);
+                            iconColor = const Color(0xFFDC2626);
+                            iconData = Icons.arrow_upward_rounded;
+                            headingColor = const Color(0xFF0F172A);
+                          } else {
+                            iconBg = const Color(0xFFDCFCE7);
+                            iconColor = const Color(0xFF16A34A);
+                            iconData = Icons.arrow_downward_rounded;
+                            headingColor = const Color(0xFF0F172A);
+                          }
+
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: InkWell(
                               borderRadius: BorderRadius.circular(12),
                               onTap: () {
                                 showModalBottomSheet(
@@ -882,22 +974,21 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
                                 );
                               },
                               child: Container(
-                                margin: const EdgeInsets.only(bottom: 10),
                                 padding: const EdgeInsets.all(12),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFFFEF2F2),
+                                  color: Colors.white,
                                   borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: const Color(0xFFFECACA)),
+                                  border: Border.all(color: const Color(0xFFE2E8F0)),
                                 ),
                                 child: Row(
                                   children: [
                                     Container(
                                       padding: const EdgeInsets.all(8),
                                       decoration: BoxDecoration(
-                                        color: const Color(0xFFFEE2E2),
+                                        color: iconBg,
                                         borderRadius: BorderRadius.circular(8),
                                       ),
-                                      child: const Icon(Icons.close_rounded, color: Color(0xFFEF4444), size: 18),
+                                      child: Icon(iconData, color: iconColor, size: 18),
                                     ),
                                     const SizedBox(width: 12),
                                     Expanded(
@@ -905,274 +996,38 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
                                           Text(
-                                            'Handover Declined: ৳ $amt',
-                                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF991B1B)),
-                                          ),
-                                          Text(
-                                            'Declined by $declinedBy • $channel • $time • $voucher',
-                                            style: const TextStyle(fontSize: 11, color: Color(0xFFB91C1C)),
-                                          ),
-                                          if (receiptUrl.isNotEmpty) ...[
-                                            const SizedBox(height: 4),
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                              decoration: BoxDecoration(
-                                                color: const Color(0xFFFEE2E2),
-                                                borderRadius: BorderRadius.circular(4),
-                                              ),
-                                              child: const Text(
-                                                'Receipt Attached',
-                                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF991B1B)),
-                                              ),
+                                            headingText,
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 13.5,
+                                              color: headingColor,
                                             ),
-                                          ],
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            subheadingText,
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              color: Color(0xFF64748B),
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
                                         ],
                                       ),
                                     ),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFFEF4444),
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: const Text('Declined', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                                    const SizedBox(width: 8),
+                                    const Icon(
+                                      Icons.chevron_right_rounded,
+                                      color: Color(0xFF94A3B8),
+                                      size: 20,
                                     ),
                                   ],
                                 ),
                               ),
-                            );
-                          }
-                          if (isCancelled) {
-                            final cancelledBy = item['cancelledBy'] ?? 'Sender';
-                            final voucher = item['voucherNumber'] ?? 'HND-TRANSFER';
-
-                            return Container(
-                              margin: const EdgeInsets.only(bottom: 10),
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFF1F5F9),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: const Color(0xFFE2E8F0)),
-                              ),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.all(8),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFE2E8F0),
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: const Icon(Icons.block_rounded, color: Color(0xFF64748B), size: 18),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          'Handover Cancelled: ৳ $amt',
-                                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF334155)),
-                                        ),
-                                        Text(
-                                          'Cancelled by $cancelledBy • $time • $voucher',
-                                          style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF94A3B8),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: const Text('Cancelled', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
-                                  ),
-                                ],
-                              ),
-                            );
-                          }
-
-
-                          // 2b. REVIEWED AUDIT ENTRY (Approved/Rejected by manager)
-                          final isReviewedAudit = item['_isReviewedAudit'] == true ||
-                              (item['approvalStatus'] != null && item['approvalStatus'] != 'pending' && item['approvedById'] != null);
-                          if (isReviewedAudit) {
-                            final isApproved = item['approvalStatus'] == 'approved';
-                            final auditTitle = item['segment']?['name']?.toString() ??
-                                item['category']?['name']?.toString() ??
-                                item['note']?.toString() ??
-                                'Transaction';
-                            final employee = item['collector']?['name']?.toString() ?? item['actorName']?.toString() ?? 'Staff';
-                            final approver = item['approver']?['name']?.toString() ?? 'Manager';
-                            final ledgerName = item['ledger']?['name']?.toString() ?? '';
-                            final auditTime = _timeAgo(item['approvedAt']?.toString() ?? item['createdAt']?.toString());
-                            final ref = item['receiptNo'] != null ? 'Ref: #${item['receiptNo']}' : '';
-                            final isAuditOut = item['direction'] == 'out' || item['type'] == 'CASH_OUT';
-                            final rejectionReason = item['rejectionReason']?.toString() ?? '';
-
-                            return InkWell(
-                              borderRadius: BorderRadius.circular(12),
-                              onTap: () {
-                                showModalBottomSheet(
-                                  context: context,
-                                  isScrollControlled: true,
-                                  backgroundColor: Colors.transparent,
-                                  builder: (_) => TransactionDetailSheet(
-                                    transaction: item,
-                                    isPending: false,
-                                  ),
-                                );
-                              },
-                              child: Container(
-                              margin: const EdgeInsets.only(bottom: 10),
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: const Color(0xFFE2E8F0)),
-                              ),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.all(8),
-                                    decoration: BoxDecoration(
-                                      color: isApproved ? const Color(0xFFDCFCE7) : const Color(0xFFFEE2E2),
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Icon(
-                                      isApproved ? Icons.check_circle_rounded : Icons.cancel_rounded,
-                                      color: isApproved ? const Color(0xFF16A34A) : const Color(0xFFDC2626),
-                                      size: 18,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          '${isApproved ? "Transaction Approved" : "Transaction Rejected"}: ${isAuditOut ? '-' : '+'}৳ $amt',
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 13,
-                                            color: isApproved ? const Color(0xFF166534) : const Color(0xFF991B1B),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          '$auditTitle • By $employee • ${isApproved ? "Approved" : "Rejected"} by $approver${ledgerName.isNotEmpty ? " • $ledgerName" : ""} • $auditTime',
-                                          style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
-                                        ),
-                                        if (ref.isNotEmpty || (!isApproved && rejectionReason.isNotEmpty)) ...[
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            [
-                                              if (ref.isNotEmpty) ref,
-                                              if (!isApproved && rejectionReason.isNotEmpty) 'Reason: $rejectionReason',
-                                            ].join(' • '),
-                                            style: const TextStyle(fontSize: 10, color: Color(0xFF94A3B8)),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                                    decoration: BoxDecoration(
-                                      color: isApproved ? const Color(0xFF10B981) : const Color(0xFFEF4444),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      isApproved ? 'Approved' : 'Rejected',
-                                      style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            );
-                          }
-
-                          // 3. REGULAR LEDGER MOVEMENT (INFLOW / OUTFLOW)
-                          final isOut = item['direction'] == 'out' || item['type'] == 'CASH_OUT';
-                          final rawTitle = (item['note'] ?? item['movementType'] ?? '').toString().trim();
-                          final title = rawTitle.isNotEmpty ? rawTitle : (isOut ? 'Outflow' : 'Inflow');
-
-                          // Subtitle resolution
-                          final meta = item['metadata'] is Map ? item['metadata'] as Map : {};
-                          final sender = item['senderName'] ?? meta['senderName'];
-                          final recipient = item['recipientName'] ?? meta['recipientName'];
-                          final actor = item['actorName'] ?? item['userName'];
-                          final channel = item['channel'] ?? meta['channel'] ?? '';
-
-                          String subtitle;
-                          if (!isOut && sender != null && sender.toString().isNotEmpty) {
-                            subtitle = 'From $sender';
-                          } else if (isOut && recipient != null && recipient.toString().isNotEmpty) {
-                            subtitle = 'To $recipient';
-                          } else if (actor != null && actor.toString().isNotEmpty && actor.toString().toLowerCase() != 'system') {
-                            subtitle = 'By $actor';
-                          } else {
-                            subtitle = isOut ? 'Outflow' : 'Inflow';
-                          }
-
-                          if (channel.toString().isNotEmpty) {
-                            subtitle += ' • $channel';
-                          }
-                          subtitle += ' • $time';
-                          if (voucher.toString().isNotEmpty) {
-                            subtitle += ' • $voucher';
-                          }
-
-                          return Container(
-                            margin: const EdgeInsets.only(bottom: 10),
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF8FAFC),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: const Color(0xFFE2E8F0)),
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.all(8),
-                                  decoration: BoxDecoration(
-                                    color: isOut ? const Color(0xFFFEF2F2) : const Color(0xFFF0FDF4),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Icon(
-                                    isOut ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
-                                    color: isOut ? const Color(0xFFEF4444) : const Color(0xFF10B981),
-                                    size: 18,
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        title,
-                                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF0F172A)),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        subtitle,
-                                        style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Text(
-                                  isOut ? '-৳ $amt' : '+৳ $amt',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13,
-                                    color: isOut ? const Color(0xFFEF4444) : const Color(0xFF10B981),
-                                  ),
-                                ),
-                              ],
                             ),
                           );
                         }),
