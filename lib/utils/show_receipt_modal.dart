@@ -13,6 +13,7 @@ void showReceiptModal(
   required String note,
   required double amount,
   required double fee,
+  String? companyName,
 }) {
   final GlobalKey boundaryKey = GlobalKey();
 
@@ -37,6 +38,7 @@ void showReceiptModal(
                 note: note,
                 amount: amount,
                 fee: fee,
+                companyName: companyName,
               ),
             ),
             const SizedBox(height: 16),

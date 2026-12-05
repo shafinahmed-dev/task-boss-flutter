@@ -488,12 +488,18 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     return false;
   }
 
-  Future<bool> declineHandover(String transferId) async {
+  Future<bool> declineHandover(String transferId, {String? reason}) async {
     try {
+      final bodyMap = <String, dynamic>{};
+      if (reason != null && reason.trim().isNotEmpty) {
+        bodyMap['reason'] = reason.trim();
+        bodyMap['rejectionReason'] = reason.trim();
+      }
       final response = await authRequest(
         'POST',
         Uri.parse('$apiBaseUrl/custody/transfers/$transferId/decline'),
         headers: {'Content-Type': 'application/json'},
+        body: bodyMap.isNotEmpty ? jsonEncode(bodyMap) : null,
       );
       if (response.statusCode == 200 || response.statusCode == 201) {
         await fetchPendingTransfers();

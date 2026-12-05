@@ -1328,10 +1328,10 @@ export class CustodyService {
     return { success: true, message: 'Handover cancelled successfully.' };
   }
 
-  async declineTransfer(id: string, reqUser: any) {
+  async declineTransfer(id: string, reqUser: any, reason?: string) {
     const transfer = await this.prisma.custodyTransfer.findUnique({
       where: { id },
-      include: { toCustodian: true },
+      include: { toCustodian: true, fromCustodian: true },
     });
 
     if (!transfer) {
@@ -1353,6 +1353,8 @@ export class CustodyService {
       throw new ForbiddenException('Only the intended recipient can decline this handover.');
     }
 
+    const trimmedReason = reason && typeof reason === 'string' && reason.trim().length > 0 ? reason.trim() : null;
+
     await this.prisma.$transaction(async (tx) => {
       await tx.custodyTransfer.update({
         where: { id },
@@ -1364,6 +1366,8 @@ export class CustodyService {
             declinedBy: reqUser.name,
             declinedByUserId: reqUser.id,
             declinedAt: new Date().toISOString(),
+            declineReason: trimmedReason,
+            rejectionReason: trimmedReason,
           },
         },
       });

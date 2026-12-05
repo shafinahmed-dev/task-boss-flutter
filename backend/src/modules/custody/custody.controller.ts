@@ -76,8 +76,13 @@ export class CustodyController {
 
   @Post('transfers/:id/decline')
   @Roles('MANAGER', 'EMPLOYEE', 'SUITE_ADMIN')
-  async declineTransfer(@Param('id') id: string, @Req() req: any) {
-    return this.custodyService.declineTransfer(id, req?.user);
+  async declineTransfer(
+    @Param('id') id: string,
+    @Body() body?: { reason?: string; rejectionReason?: string },
+    @Req() req?: any,
+  ) {
+    const reason = body?.reason || body?.rejectionReason;
+    return this.custodyService.declineTransfer(id, req?.user, reason);
   }
 
   /**

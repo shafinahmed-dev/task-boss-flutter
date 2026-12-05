@@ -534,16 +534,78 @@ class _NotificationsSheetState extends State<NotificationsSheet> {
                     onPressed: _processingId == transferId
                         ? null
                         : () async {
-                            setState(() => _processingId = transferId);
-                            final success = await context.read<AppState>().declineHandover(transferId);
-                            if (mounted) setState(() => _processingId = null);
-                            if (success && context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Handover declined.'),
-                                  backgroundColor: Color(0xFFEF4444),
+                            final reasonController = TextEditingController();
+                            final enteredReason = await showDialog<String>(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                                title: const Text(
+                                  'Decline Handover',
+                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
                                 ),
-                              );
+                                content: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Please provide a reason for declining this handover:',
+                                      style: TextStyle(fontSize: 13, color: Color(0xFF64748B)),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    TextField(
+                                      controller: reasonController,
+                                      maxLines: 2,
+                                      autofocus: true,
+                                      decoration: InputDecoration(
+                                        hintText: 'Enter reason for declining...',
+                                        hintStyle: const TextStyle(fontSize: 13, color: Color(0xFF94A3B8)),
+                                        filled: true,
+                                        fillColor: const Color(0xFFF8FAFC),
+                                        border: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(10),
+                                          borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                                        ),
+                                        focusedBorder: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(10),
+                                          borderSide: const BorderSide(color: Color(0xFFEF4444), width: 1.5),
+                                        ),
+                                        contentPadding: const EdgeInsets.all(12),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx, null),
+                                    child: const Text('Cancel', style: TextStyle(color: Color(0xFF64748B))),
+                                  ),
+                                  ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: const Color(0xFFEF4444),
+                                      foregroundColor: Colors.white,
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                    ),
+                                    onPressed: () {
+                                      Navigator.pop(ctx, reasonController.text.trim());
+                                    },
+                                    child: const Text('Decline Handover'),
+                                  ),
+                                ],
+                              ),
+                            );
+
+                            if (enteredReason != null) {
+                              setState(() => _processingId = transferId);
+                              final success = await context.read<AppState>().declineHandover(transferId, reason: enteredReason);
+                              if (mounted) setState(() => _processingId = null);
+                              if (success && context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Handover declined.'),
+                                    backgroundColor: Color(0xFFEF4444),
+                                  ),
+                                );
+                              }
                             }
                           },
                     icon: const Icon(Icons.close_rounded, size: 16),
